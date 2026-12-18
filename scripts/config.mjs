@@ -1,0 +1,192 @@
+#!/usr/bin/env node
+/**
+ * Global config manager (~/.vibedebt/config.json).
+ * Maps repository roots/remotes to external Atlas directories with zero files
+ * ever written inside a team repository.
+ */
+
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { deriveRepoSlug, getRemoteOriginUrl, getRepoRoot } from './lib/git.mjs';
+
+export function getVibedebtHome() {
+  return process.env.VIBEDEBT_HOME
+    ? path.resolve(process.env.VIBEDEBT_HOME)
+    : path.join(os.homedir(), '.vibedebt');
+}
+
+export function getConfigPath() {
+  return path.join(getVibedebtHome(), 'config.json');
+}
+
+export function getDefaultAtlasDir() {
+  return path.join(getVibedebtHome(), 'atlas');
+}
+
+export function expandHome(inputPath) {
+  if (!inputPath) return inputPath;
+  if (inputPath === '~') return os.homedir();
+  if (inputPath.startsWith('~/')) {
+    return path.join(os.homedir(), inputPath.slice(2));
+  }
+  return inputPath;
+}
+
+export function isSubPath(parentDir, childDir) {
+  const rel = path.relative(path.resolve(parentDir), path.resolve(childDir));
+  return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel));
+}
+
+export function loadConfig() {
+  const configPath = getConfigPath();
+  if (!fs.existsSync(configPath)) {
+    return {
+      version: 1,
+      defaultAtlasDir: getDefaultAtlasDir(),
+      repos: {},
+    };
+  }
+  const raw = JSON.parse(fs.readFileSync(configPath, 'utf8'));
+  return {
+    version: raw.version ?? 1,
+    defaultAtlasDir: raw.defaultAtlasDir ?? getDefaultAtlasDir(),
+    repos: raw.repos ?? {},
+  };
+}
+
+export function saveConfig(config) {
+  const configPath = getConfigPath();
+  fs.mkdirSync(path.dirname(configPath), { recursive: true });
+  fs.writeFileSync(configPath, `${JSON.stringify(config, null, 2)}\n`, 'utf8');
+  return configPath;
+}
+
+/**
+ * Register a repository in ~/.vibedebt/config.json and ensure external Atlas folders exist.
+ */
+export function initRepoConfig({
+  repoPath = process.cwd(),
+  atlasDir = '',
+  slug = '',
+  allowInsideRepo = false,
+} = {}) {
+  const resolvedInput = path.resolve(expandHome(repoPath));
+  const repoRoot = getRepoRoot(resolvedInput) ?? resolvedInput;
+  const remoteUrl = getRemoteOriginUrl(repoRoot);
+  const config = loadConfig();
+
+  const resolvedAtlas = path.resolve(
+    expandHome(atlasDir || config.defaultAtlasDir || getDefaultAtlasDir())
+  );
+
+  if (!allowInsideRepo && isSubPath(repoRoot, resolvedAtlas)) {
+    throw new Error(
+      `Zero-footprint guard: Atlas directory (${resolvedAtlas}) must live outside the repository (${repoRoot}). Pass --allow-inside-repo to override.`
+    );
+  }
+
+  const repoSlug = slug || deriveRepoSlug(repoRoot, remoteUrl);
+  config.repos[repoRoot] = {
+    slug: repoSlug,
+    atlasDir: resolvedAtlas,
+    remoteUrl,
+    updatedAt: new Date().toISOString(),
+  };
+
+  const configPath = saveConfig(config);
+
+  const repoAtlasDir = path.join(resolvedAtlas, 'repos', repoSlug);
+  fs.mkdirSync(path.join(repoAtlasDir, 'flows'), { recursive: true });
+  fs.mkdirSync(path.join(repoAtlasDir, 'modules'), { recursive: true });
+  fs.mkdirSync(path.join(resolvedAtlas, 'concepts'), { recursive: true });
+
+  return {
+    configPath,
+    repoRoot,
+    repoSlug,
+    atlasDir: resolvedAtlas,
+    repoAtlasDir,
+  };
+}
+
+/**
+ * Resolve the external Atlas configuration for any directory inside a repository.
+ */
+export function resolveRepoContext(cwd = process.cwd(), overrides = {}) {
+  const resolvedCwd = path.resolve(expandHome(cwd));
+  const repoRoot = getRepoRoot(resolvedCwd) ?? resolvedCwd;
+  const config = loadConfig();
+  const entry = config.repos[repoRoot];
+
+  const atlasDir = overrides.atlasDir
+    ? path.resolve(expandHome(overrides.atlasDir))
+    : entry?.atlasDir || config.defaultAtlasDir || getDefaultAtlasDir();
+
+  const remoteUrl = entry?.remoteUrl || getRemoteOriginUrl(repoRoot);
+  const repoSlug =
+    overrides.repoSlug || entry?.slug || deriveRepoSlug(repoRoot, remoteUrl);
+
+  const repoAtlasDir = path.join(atlasDir, 'repos', repoSlug);
+  const configured = Boolean(entry) || fs.existsSync(repoAtlasDir);
+
+  return {
+    configured,
+    repoRoot,
+    repoSlug,
+    atlasDir,
+    repoAtlasDir,
+    conceptsDir: path.join(atlasDir, 'concepts'),
+  };
+}
+
+function parseCliArgs(argv) {
+  const args = { _: [] };
+  for (let i = 0; i < argv.length; i += 1) {
+    const token = argv[i];
+    if (token.startsWith('--')) {
+      const key = token.slice(2);
+      const next = argv[i + 1];
+      if (!next || next.startsWith('--')) {
+        args[key] = true;
+      } else {
+        args[key] = next;
+        i += 1;
+      }
+    } else {
+      args._.push(token);
+    }
+  }
+  return args;
+}
+
+const isMain = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+if (isMain) {
+  const args = parseCliArgs(process.argv.slice(2));
+  const subcommand = args._[0] || 'resolve';
+
+  try {
+    if (subcommand === 'init') {
+      const result = initRepoConfig({
+        repoPath: args.repo || process.cwd(),
+        atlasDir: args.atlas || args.vault || '',
+        slug: args.slug || '',
+        allowInsideRepo: Boolean(args['allow-inside-repo']),
+      });
+      console.log(JSON.stringify(result, null, 2));
+    } else if (subcommand === 'resolve') {
+      const result = resolveRepoContext(args.repo || process.cwd(), {
+        atlasDir: args.atlas || args.vault,
+        repoSlug: args.slug,
+      });
+      console.log(JSON.stringify(result, null, 2));
+    } else {
+      console.error(`Unknown subcommand: ${subcommand}. Use "init" or "resolve".`);
+      process.exit(1);
+    }
+  } catch (err) {
+    console.error(err.message);
+    process.exit(1);
+  }
+}

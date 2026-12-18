@@ -1,0 +1,136 @@
+#!/usr/bin/env node
+/**
+ * Antigravity SessionStart hook handler for vibedebt.
+ * Reads common hook metadata from stdin, resolves the repo's external Atlas,
+ * collects user-written Guardrails and staleness summary, and emits strict
+ * SessionStart protojson (`injectSteps`).
+ *
+ * Always fails open with `{}` when no Atlas is configured for the workspace.
+ */
+
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { extractGuardrails, extractTitle, parseFrontmatter } from './lib/frontmatter.mjs';
+import { checkStale } from './check_stale.mjs';
+import { resolveRepoContext } from './config.mjs';
+
+const MAX_GUARDRAILS = 12;
+
+function collectRepoNotes(repoAtlasDir) {
+  const results = [];
+  if (!fs.existsSync(repoAtlasDir)) return results;
+
+  function walk(dir) {
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      const full = path.join(dir, entry.name);
+      if (entry.isDirectory()) {
+        walk(full);
+      } else if (entry.isFile() && entry.name.endsWith('.md')) {
+        results.push(full);
+      }
+    }
+  }
+
+  walk(repoAtlasDir);
+  return results.sort();
+}
+
+export function buildSessionInjection(payload = {}, overrides = {}) {
+  const cwd =
+    overrides.repoPath ||
+    payload.cwd ||
+    (Array.isArray(payload.workspacePaths) && payload.workspacePaths[0]) ||
+    process.cwd();
+
+  const ctx = resolveRepoContext(cwd, {
+    atlasDir: overrides.atlasDir,
+    repoSlug: overrides.repoSlug,
+  });
+
+  if (!ctx.configured || !fs.existsSync(ctx.repoAtlasDir)) {
+    return {};
+  }
+
+  const noteFiles = collectRepoNotes(ctx.repoAtlasDir);
+  if (noteFiles.length === 0) {
+    return {};
+  }
+
+  const guardrails = [];
+  for (const notePath of noteFiles) {
+    const raw = fs.readFileSync(notePath, 'utf8');
+    const { body } = parseFrontmatter(raw);
+    const title = extractTitle(body, path.basename(notePath, '.md'));
+    const items = extractGuardrails(body);
+    for (const item of items) {
+      if (guardrails.length < MAX_GUARDRAILS) {
+        guardrails.push({ source: title, rule: item });
+      }
+    }
+  }
+
+  let staleSummary = null;
+  try {
+    staleSummary = checkStale({
+      repoPath: ctx.repoRoot,
+      atlasDir: ctx.atlasDir,
+      repoSlug: ctx.repoSlug,
+    });
+  } catch {
+    staleSummary = null;
+  }
+
+  const lines = [
+    `[vibedebt] External Atlas active for "${ctx.repoSlug}" (${noteFiles.length} notes at ${ctx.repoAtlasDir}). Zero-footprint rule: never write vibedebt notes inside the repository.`,
+  ];
+
+  if (guardrails.length > 0) {
+    lines.push('Active Personal Guardrails (do not violate or clone listed legacy anti-patterns):');
+    for (const g of guardrails) {
+      lines.push(`- [${g.source}] ${g.rule}`);
+    }
+  }
+
+  if (staleSummary && staleSummary.staleCount > 0) {
+    const staleTitles = staleSummary.staleNotes
+      .slice(0, 5)
+      .map((n) => `${n.title} (${n.relativePath})`)
+      .join(', ');
+    lines.push(
+      `Stale Atlas notes (${staleSummary.staleCount}): ${staleTitles}. Run vibedebt-sync after finishing changes if needed.`
+    );
+  }
+
+  return {
+    injectSteps: [
+      {
+        systemMessage: {
+          systemMessage: lines.join('\n'),
+        },
+      },
+    ],
+  };
+}
+
+function readStdinSync() {
+  if (process.stdin.isTTY) return '';
+  try {
+    return fs.readFileSync(0, 'utf8');
+  } catch {
+    return '';
+  }
+}
+
+const isMain = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+if (isMain) {
+  try {
+    const raw = readStdinSync().trim();
+    const payload = raw ? JSON.parse(raw) : {};
+    const output = buildSessionInjection(payload);
+    process.stdout.write(`${JSON.stringify(output)}\n`);
+  } catch {
+    // Always fail open for user/workspace hooks.
+    process.stdout.write('{}\n');
+  }
+}

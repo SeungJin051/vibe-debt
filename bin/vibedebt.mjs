@@ -1,0 +1,177 @@
+#!/usr/bin/env node
+/**
+ * Unified zero-dependency CLI entrypoint for vibedebt.
+ * Subcommands: init | status | stale | sync-note | build | recall
+ */
+
+import fs from 'node:fs';
+import path from 'node:path';
+import { initRepoConfig, resolveRepoContext } from '../scripts/config.mjs';
+import { syncNote } from '../scripts/sync_note.mjs';
+import { checkStale } from '../scripts/check_stale.mjs';
+import { buildAtlasHtml, loadAtlasDataset } from '../scripts/build_html.mjs';
+
+function parseArgs(argv) {
+  const args = { _: [] };
+  for (let i = 0; i < argv.length; i += 1) {
+    const token = argv[i];
+    if (token.startsWith('--')) {
+      const key = token.slice(2);
+      const next = argv[i + 1];
+      if (!next || next.startsWith('--')) {
+        args[key] = true;
+      } else {
+        args[key] = next;
+        i += 1;
+      }
+    } else {
+      args._.push(token);
+    }
+  }
+  return args;
+}
+
+function splitCsv(value) {
+  if (!value || typeof value !== 'string') return [];
+  return value.split(',').map((s) => s.trim()).filter(Boolean);
+}
+
+function readStdinSync() {
+  if (process.stdin.isTTY) return '';
+  return fs.readFileSync(0, 'utf8');
+}
+
+function printHelp() {
+  console.log(`vibedebt v0.1.0 — Zero-footprint codebase atlas for AI coding agents
+
+Usage:
+  vibedebt init [--repo <dir>] [--atlas <dir>] [--slug <name>]
+  vibedebt status [--repo <dir>] [--atlas <dir>]
+  vibedebt stale [--repo <dir>] [--atlas <dir>]
+  vibedebt sync-note --type <architecture|flow|module|concept> --title <title>
+                     [--slug <slug>] [--layer <fe,be,boundary>] [--source-files <a,b>]
+                     [--tags <t1,t2>] [--body-file <file>] [--no-html]
+  vibedebt build [--repo <dir>] [--atlas <dir>] [--repo-slug <slug>] [--out <file>]
+  vibedebt recall [--repo <dir>] [--query <keyword>]
+`);
+}
+
+const args = parseArgs(process.argv.slice(2));
+const cmd = args._[0];
+
+if (!cmd || cmd === 'help' || args.help || args.h) {
+  printHelp();
+  process.exit(0);
+}
+
+try {
+  if (cmd === 'init') {
+    const res = initRepoConfig({
+      repoPath: args.repo || process.cwd(),
+      atlasDir: args.atlas || args.vault || '',
+      slug: args.slug || '',
+      allowInsideRepo: Boolean(args['allow-inside-repo']),
+    });
+    console.log(JSON.stringify(res, null, 2));
+  } else if (cmd === 'status' || cmd === 'stale') {
+    const res = checkStale({
+      repoPath: args.repo || process.cwd(),
+      atlasDir: args.atlas || args.vault || '',
+      repoSlug: args['repo-slug'] || '',
+    });
+    console.log(JSON.stringify(res, null, 2));
+  } else if (cmd === 'sync-note') {
+    const autoContent = args['body-file']
+      ? fs.readFileSync(path.resolve(args['body-file']), 'utf8')
+      : typeof args.body === 'string'
+        ? args.body
+        : readStdinSync();
+
+    if (!autoContent.trim()) {
+      throw new Error('No auto-block content provided. Use --body-file, --body, or stdin.');
+    }
+
+    const syncRes = syncNote({
+      repoPath: args.repo || process.cwd(),
+      atlasDir: args.atlas || args.vault || '',
+      repoSlug: args['repo-slug'] || '',
+      type: args.type,
+      slug: args.slug || '',
+      title: args.title || '',
+      layer: splitCsv(args.layer),
+      sourceFiles: splitCsv(args['source-files']),
+      tags: splitCsv(args.tags),
+      autoContent,
+      allowMissingFiles: Boolean(args['allow-missing-files']),
+      allowInsideRepo: Boolean(args['allow-inside-repo']),
+    });
+
+    let htmlRes = null;
+    if (!args['no-html']) {
+      htmlRes = buildAtlasHtml({
+        repoPath: args.repo || process.cwd(),
+        atlasDir: args.atlas || args.vault || '',
+        repoSlug: syncRes.repoSlug,
+      });
+    }
+
+    console.log(JSON.stringify({ ...syncRes, atlasHtml: htmlRes?.outputPath || null }, null, 2));
+  } else if (cmd === 'build') {
+    const res = buildAtlasHtml({
+      repoPath: args.repo || process.cwd(),
+      atlasDir: args.atlas || args.vault || '',
+      repoSlug: args['repo-slug'] || '',
+      outputPath: args.out || '',
+      skipStale: Boolean(args['skip-stale']),
+    });
+    console.log(JSON.stringify(res, null, 2));
+  } else if (cmd === 'recall') {
+    const ctx = resolveRepoContext(args.repo || process.cwd(), {
+      atlasDir: args.atlas || args.vault || '',
+      repoSlug: args['repo-slug'] || '',
+    });
+    const dataset = loadAtlasDataset({
+      repoPath: ctx.repoRoot,
+      atlasDir: ctx.atlasDir,
+      repoSlug: ctx.repoSlug,
+    });
+    const q = (args.query || args._[1] || '').toLowerCase();
+    const matched = q
+      ? dataset.nodes.filter((n) =>
+          [n.title, n.slug, n.summary, ...n.tags, ...n.sourceFiles, ...n.guardrails]
+            .join(' ')
+            .toLowerCase()
+            .includes(q)
+        )
+      : dataset.nodes;
+
+    console.log(
+      JSON.stringify(
+        {
+          repoSlug: dataset.repoSlug,
+          repoAtlasDir: dataset.repoAtlasDir,
+          matchedCount: matched.length,
+          notes: matched.map((n) => ({
+            type: n.type,
+            title: n.title,
+            relPath: n.relPath,
+            layers: n.layers,
+            stale: n.stale,
+            sourceFiles: n.sourceFiles,
+            guardrails: n.guardrails,
+            summary: n.summary,
+          })),
+        },
+        null,
+        2
+      )
+    );
+  } else {
+    console.error(`Unknown command: ${cmd}`);
+    printHelp();
+    process.exit(1);
+  }
+} catch (err) {
+  console.error(err.message);
+  process.exit(1);
+}

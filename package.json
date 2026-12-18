@@ -1,0 +1,32 @@
+{
+  "name": "vibedebt",
+  "version": "0.1.0",
+  "description": "Zero-footprint codebase atlas and comprehension-debt engine for AI coding agents. Plain Markdown source of truth + interactive single-file HTML viewer.",
+  "type": "module",
+  "license": "MIT",
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "bin": {
+    "vibedebt": "./bin/vibedebt.mjs"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.mjs",
+    "demo": "node ./scripts/build_html.mjs --atlas ./examples/mcp-gateway-demo --repo-slug demo-mcp-gateway --skip-stale"
+  },
+  "keywords": [
+    "ai-agents",
+    "agent-skills",
+    "antigravity",
+    "codebase-map",
+    "architecture",
+    "comprehension-debt",
+    "vibedebt",
+    "markdown",
+    "obsidian"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/SeungJin051/vibedebt.git"
+  }
+}
