@@ -1,140 +1,133 @@
 # vibedebt
 
-**English** | [한국어](./README.ko.md)
+English | [한국어](./README.ko.md)
 
-> **Technical debt lives in the codebase. Vibe debt lives in your head.**
+Technical debt lives in the codebase. Vibe debt lives in your head.
 
-`vibedebt` is a zero-footprint, zero-dependency agent plugin and script suite that turns any codebase (any language) into a **living personal Architecture Atlas** outside your team repository — stored as **Plain Markdown** and compiled into a single-file, interactive monochrome HTML ontology viewer (`atlas.html`).
+AI coding agents make it easy to ship features in unfamiliar codebases, but the code stops feeling like yours. Chat explanations scroll away, docs committed to a team repo go stale, and pre-commit quizzes break flow.
 
----
-
-## Why `vibedebt`?
-
-AI coding agents make shipping features fast, but leave four compounding gaps:
-
-1. **Comprehension debt**: Code works and PRs merge, yet you lack a clear mental map of *when* a feature runs, *how* data crosses FE/BE boundaries, and *which line* implements a protocol term.
-2. **Legacy defense without repo ownership**: You cannot rewrite team culture or commit `.md` docs/lints into a legacy repo, yet AI agents happily clone surrounding anti-patterns unless guided.
-3. **Ephemeral knowledge**: Chat explanations vanish; team-repo `.md` files rot.
-4. **Zero interruption**: Pop-quizzes before `git commit` kill flow and get uninstalled by Day 3.
-
-### How `vibedebt` fits alongside `gstack` / `pstack` / `ponytail`
-
-| Tool | Primary Focus |
-|---|---|
-| `gstack` / `pstack` / `ponytail` | Make **AI agents** write less slop and ship verified PRs faster *(Agent-first)* |
-| **`vibedebt`** | Reclaim **your mental model, legacy guardrails, and evergreen concepts** into an external Atlas *(Human-comprehension-first, zero-footprint)* |
-
-They complement each other: the faster agents ship code, the more valuable an external living map becomes.
+`vibedebt` maps any codebase (regardless of language) into plain Markdown files outside the repository (`~/.vibedebt/atlas/`) and compiles them into a single-file interactive HTML viewer (`atlas.html`). Zero npm dependencies, zero external CDN requests, zero files added to your team repo.
 
 ---
 
-## What It Builds (Zero Bytes Added to Your Team Repo)
+## Quick start
 
-```text
-~/.vibedebt/atlas/                       # External (or your Private Git repo / Obsidian Vault)
-├── repos/
-│   └── <repo-slug>/
-│       ├── 00-Architecture.md           # System boundaries & entry points
-│       ├── flows/                       # End-to-end execution flows (5-15 per repo)
-│       ├── modules/                     # Logical modules & boundaries (10-20 per repo)
-│       ├── infra/                       # Edge/Nginx, Docker/K8s, Terraform, regions
-│       ├── schemas/                     # DB tables, PK/FK relationships (interactive ERD)
-│       ├── pipelines/                   # CI/CD workflows & stage tracks
-│       └── atlas.html                   # Single-file interactive viewer (zero CDN, offline)
-└── concepts/                            # Evergreen tech concepts that outlive any job/repo
-    ├── MCP Protocol.md
-    └── FE-BE Error Contract.md
-```
-
-### Core Guarantees (Enforced in Code, Not Just Prompts)
-
-* **Zero-footprint guard**: Refuses to initialize or write Atlas files inside the target git repository.
-* **Prove-it file anchors**: `sync-note` verifies every `source_files` path actually exists on disk before writing.
-* **Human notes are sacred**: Updates ONLY frontmatter and content between `<!-- vibedebt:auto:start -->` and `<!-- vibedebt:auto:end -->`. Refuses to overwrite if markers are broken.
-* **Git-backed staleness**: `check_stale.mjs` compares `source_files` + `source_commit` against `git diff` and working tree edits so you only refresh drifted notes.
-* **Draft → Verified comprehension debt tracking**: Newly mapped or updated notes start as `status: draft` (shown with dashed borders and a debt counter in `atlas.html`). Once you review a node, run `vibedebt verify <slug>` to mark it owned — no quizzes required.
-* **Declarative Infra, DB ERD & CI/CD**: Map Nginx/Docker/K8s/Terraform regions (`infra`), DB table counts & FK relationships into an interactive SVG ERD (`schema`), and CI/CD stage tracks (`pipeline`) via `vibedebt-infra` — with strict secret redaction.
-* **Closed-loop legacy defense**: Bullet points you write under `## Guardrails` are automatically injected on `SessionStart` (`hooks.json`) so future agent sessions stop copying legacy traps.
-* **EN / KO i18n**: Configure per-repo defaults with `--lang en|ko` and switch the `atlas.html` interface live between English and Korean with a single click.
-
----
-
-## Quick Start (3 Steps)
-
-Requires **Node.js 22+** (zero `npm install`, zero external dependencies).
+Requires Node.js 22+.
 
 ```bash
-# 1. Clone once & link skills into your installed AI agents (Antigravity / Claude / Codex / Cursor)
+# 1. Clone once and link skills into your local AI agents
 git clone https://github.com/SeungJin051/vibedebt.git ~/.vibedebt/plugin
 node ~/.vibedebt/plugin/bin/vibedebt.mjs setup
-npm link --prefix ~/.local ~/.vibedebt/plugin   # exposes `vibedebt` globally (optional)
+npm link --prefix ~/.local ~/.vibedebt/plugin   # optional: puts `vibedebt` on PATH
 
-# 2. Open live Atlas inside ANY team repo (auto-initializes externally + opens browser + live-reload)
-cd /path/to/your-repo
+# 2. Run inside any git repository
+cd /path/to/repo
 vibedebt
-
-# 3. Talk to ANY AI coding agent naturally
-#    "Map how tools/call flows end-to-end into vibedebt"
-#    "Teach me one unverified draft note"
 ```
 
-*(Prefer Antigravity's native installer? `agy plugin install https://github.com/SeungJin051/vibedebt` works out of the box. See [INSTALL.md](./INSTALL.md) for Private Git sync & optional Obsidian Vault.)*
+Running `vibedebt` initializes the external atlas if needed, starts a local server on `127.0.0.1:4173` (falling back to the next free port), opens your browser, and watches the Markdown files for live updates.
 
-### Try the included MCP Gateway demo in 2 seconds
+`vibedebt setup` detects `~/.gemini` (Antigravity), `~/.claude` (Claude Code), `~/.codex` (Codex), and `~/.cursor` (Cursor) and symlinks the skills. Antigravity users can also install directly with `agy plugin install https://github.com/SeungJin051/vibedebt`. See [INSTALL.md](./INSTALL.md) for Private Git or Obsidian Vault setup.
+
+### Try the demo without setting anything up
 
 ```bash
 npm run demo
-# Builds examples/mcp-gateway-demo/repos/demo-mcp-gateway/atlas.html
+# builds examples/mcp-gateway-demo/repos/demo-mcp-gateway/atlas.html
 ```
 
-Open `examples/mcp-gateway-demo/repos/demo-mcp-gateway/atlas.html` in any browser to explore the 5-lane monochrome dark-first ontology graph (pan/zoom/drag/`▶ Trace`), resizable inspector, keyboard shortcuts (`/` search · `S` study · `N` next draft · `T` trace), interactive **Infra & DB** tab (Nginx/EKS `ap-northeast-2`, PostgreSQL 4-table SVG ERD, GitHub Actions CI/CD stage track), Draft vs. Verified debt progress, and legacy guardrails.
-
-### Daily Workflow (Zero Quizzes · Zero Vendor Lock-In)
-
-You never need to memorize skill names or 12 CLI flags:
-
-- **In your AI chat** (Antigravity, Claude Code, Cursor, Codex, Gemini): just say *"Map this flow into vibedebt"*, *"Scan infra & DB schemas"*, *"Sync vibedebt"*, or *"Teach me one unverified draft"*.
-- **In your browser** (`vibedebt`): stays open with **real-time SSE auto-sync** (`● Live`). Press **`S`** to study any node (1-click Copy Prompt for any AI, or direct `claude`/`codex`/`gemini`/custom CLI), type a 1-line takeaway → **`✓ Save & Verify`**, and press **`N`** for the next draft.
+Open the generated HTML file directly in any browser. It runs completely offline.
 
 ---
 
-## CLI Reference
+## How you use it
 
-Day-to-day commands (shown by `vibedebt --help`):
+You don't need to remember skill names or CLI flags day to day.
+
+In whichever AI coding tool you use, ask normally:
+- *"Map how `tools/call` works end-to-end into vibedebt"*
+- *"Scan Nginx, DB tables, regions, and CI/CD into vibedebt"*
+- *"Sync vibedebt with my recent changes"*
+- *"Explain one unreviewed flow in 2 minutes"*
+
+As notes are written to `~/.vibedebt/atlas/`, the browser view refreshes automatically over SSE.
+
+Inside the viewer:
+- **Map**: 5-column layout (`Frontend`, `Flows & API`, `Backend`, `Infra & DB`, `Concepts`) with pan/zoom, draggable cards, 2-hop focus, `▶ Play flow` (`T`), and a responsive list view for narrow screens.
+- **Infra & DB**: server/region cards, interactive SVG table ERD (hover a table to trace foreign keys), and CI/CD stage tracks parsed from repo configs (credentials and `.env` values are never recorded).
+- **Explain (`S`)**: works with any AI. Click `Copy prompt` to paste a grounded 2-minute walkthrough request into any chat, or run directly against a detected local CLI (`claude`, `codex`, `gemini`, or `--tutor-cmd "ollama run ..."`). Write a 1-line summary in your own words to save it to your notes and mark the item understood (`N` jumps to the next unreviewed item).
+- **Rules for AI**: add legacy traps or "don't touch this" rules inline. They are saved in Markdown and injected on `SessionStart` (`hooks.json`), ranked by the files you are currently editing.
+
+---
+
+## What stays outside prompts
+
+LLMs read the code and draft explanations; plain Node.js scripts enforce the invariants:
+
+- **Zero-footprint check**: refuses to initialize or write inside a target git repository.
+- **File anchor verification**: `sync-note` checks that every listed `source_files` path exists on disk before writing.
+- **Human notes stay untouched**: updates only frontmatter and the block between `<!-- vibedebt:auto:start -->` and `<!-- vibedebt:auto:end -->`. If the markers are broken, it aborts instead of overwriting.
+- **Whitespace-safe staleness**: compares `source_files` and `source_commit` using `git diff -w` plus working tree changes, and flags `file:line` references that drifted past EOF.
+
+```text
+~/.vibedebt/atlas/
+├── repos/<repo-slug>/
+│   ├── 00-Architecture.md
+│   ├── flows/
+│   ├── modules/
+│   ├── infra/
+│   ├── schemas/
+│   ├── pipelines/
+│   └── atlas.html
+└── concepts/                 # shared across repositories
+```
+
+All notes use standard YAML frontmatter and `[[Wikilinks]]`, so you can version `~/.vibedebt/atlas/` in a private Git repo or point `--atlas` at an Obsidian vault.
+
+---
+
+## CLI
+
+Everyday commands (`vibedebt --help`):
 
 ```bash
-vibedebt                     # Auto-init + live server + open browser + real-time SSE auto-reload
-vibedebt setup               # Auto-detect & link skills into Antigravity / Claude / Codex / Cursor
-vibedebt study [<slug>]      # Generate (or --run on any AI CLI) a 2-min briefing prompt
-vibedebt status              # Draft count + git-verified stale & drifted file:line check
-vibedebt verify <slug>       # Mark a note owned (verified) without touching its text
+vibedebt                     # auto-init, start live server, open browser
+vibedebt setup               # link skills into detected local AI agents
+vibedebt study [<slug>]      # print (or --run) a 2-minute walkthrough prompt
+vibedebt status              # show unreviewed count and git-verified stale notes
+vibedebt verify <slug>       # mark a note understood without editing its body
 ```
 
 <details>
-<summary>Agent &amp; plumbing commands (<code>vibedebt help --all</code>)</summary>
+<summary>All commands (<code>vibedebt help --all</code>)</summary>
 
 ```bash
-vibedebt init [--repo <dir>] [--atlas ~/my-atlas] [--lang en|ko] [--editor vscode|cursor] [--tutor auto|claude|codex|gemini|custom]
-vibedebt scan [--repo <dir>]                                          # Fast stack/infra/hotspot radar (<200ms)
-vibedebt stale [--repo <dir>]                                         # Whitespace-safe diff (-w) + file:line drift check
-vibedebt sync-note --type <...> --title <...> --source-files <...>    # Deterministic note writer (used by agent skills)
-vibedebt takeaway <slug> "<summary>" --verify                         # Save your 1-line takeaway + mark verified
-vibedebt guardrail <slug> "Never call legacyFetch()"                  # Append guardrail without touching auto-block
-vibedebt recall --repo <dir> --query "mcp"
-vibedebt build [--repo <dir>] [--lang en|ko] [--editor vscode]        # Compile standalone offline atlas.html
-vibedebt serve [--repo <dir>] [--port 4173] [--tutor-cmd "<cmd>"]     # Start live server without opening browser
+vibedebt init [--repo <dir>] [--atlas <dir>] [--lang en|ko] [--editor vscode|cursor] [--tutor auto|claude|codex|gemini|custom]
+vibedebt scan [--repo <dir>]
+vibedebt stale [--repo <dir>]
+vibedebt sync-note --type <architecture|flow|module|infra|schema|pipeline|concept> --title <title> --source-files <a,b>
+vibedebt takeaway <slug> "<summary>" --verify
+vibedebt guardrail <slug> "<rule>"
+vibedebt recall [--repo <dir>] [--query <keyword>]
+vibedebt build [--repo <dir>] [--lang en|ko] [--editor vscode|cursor]
+vibedebt serve [--repo <dir>] [--port 4173] [--tutor-cmd "<cmd>"]
 ```
 
 </details>
 
-## Run Tests
+Keyboard shortcuts in the viewer: `/` or `Cmd/Ctrl+K` (search, `Enter` opens first match), `S` (explain panel), `N` (next unreviewed), `T` (play flow), `Esc` (close/clear).
+
+---
+
+## Development
 
 ```bash
-npm test
+npm test      # runs 23 unit & integration tests with Node's built-in test runner
+npm run demo  # rebuilds the MCP Gateway demo atlas
 ```
 
-Verifies frontmatter round-tripping, dynamic ERD/pipeline table parsing, zero-footprint guards, source-file proof checks, human-note preservation, draft/verified transitions, whitespace-safe git staleness & line-anchor drift checks, active-file guardrail ranking, fast repo scanning, provider-agnostic study prompt & custom CLI runner, one-command `setup` auto-installer, SSE live-reload & port fallback, single-file HTML compilation, and `SessionStart` protojson hook contracts.
+Keep PRs zero-dependency (no `package-lock.json` / external packages, no CDN links in `atlas.html`), zero-footprint on target repos, and provider-agnostic.
 
 ## License
 
-MIT
+[MIT](./LICENSE)
