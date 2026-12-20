@@ -1032,16 +1032,14 @@ export function renderAtlasHtml(dataset) {
 
     <nav class="nav-tabs" aria-label="Atlas Views">
       <button class="nav-tab active" data-tab="graph" id="tabGraph">Map</button>
-      <button class="nav-tab" data-tab="flows" id="tabFlows">Flows</button>
       <button class="nav-tab" data-tab="infra" id="tabInfra">Infra &amp; DB</button>
-      <button class="nav-tab" data-tab="concepts" id="tabConcepts">Concepts</button>
     </nav>
 
     <div class="topbar-right">
       <span class="live-pill" id="livePill" style="display:none" title="Auto-syncing from Atlas Markdown"><span class="live-dot"></span><span id="livePillText">Live</span></span>
-      <button class="progress-btn" id="progressBtn" title="Filter unverified draft notes"></button>
+      <button class="progress-btn" id="progressBtn" title="Show only unreviewed items"></button>
       <div class="search-wrap">
-        <input class="search-input" id="searchInput" type="search" placeholder="Search atlas..." aria-label="Search atlas" />
+        <input class="search-input" id="searchInput" type="search" placeholder="Search flows, files, keywords..." aria-label="Search flows, files, keywords..." />
         <span class="kbd-hint">/</span>
       </div>
       <button class="theme-btn mobile-search-btn" id="mobileSearchBtn" title="Toggle search" aria-label="Search">⌕</button>
@@ -1052,12 +1050,11 @@ export function renderAtlasHtml(dataset) {
 
   <div class="workspace" id="workspace">
     <section class="canvas-col">
-      <div class="subbar">
+      <div class="subbar" id="subbar">
         <div class="filter-links" id="filterLinks"></div>
         <div class="subbar-right">
-          <button class="layout-toggle-btn" id="layoutToggleBtn" title="Switch Ontology Graph / Vertical Lanes"></button>
-          <button class="overview-btn" id="overviewBtn" title="Inspect 00-Architecture overview"></button>
-          <span class="legend-text" id="legendText">● verified &nbsp; ○ draft</span>
+          <button class="layout-toggle-btn" id="layoutToggleBtn" title="Switch between Graph view and List view"></button>
+          <button class="overview-btn" id="overviewBtn" title="View system overview"></button>
         </div>
       </div>
       <main class="stage" id="stage"></main>
@@ -1961,10 +1958,16 @@ export function renderAtlasHtml(dataset) {
     document.getElementById('repoTitle').textContent = DATA.repoSlug;
     document.getElementById('repoSha').textContent = DATA.headCommit ? '@' + DATA.headCommit : '';
 
-    document.getElementById('tabGraph').textContent = t('tabMap');
-    document.getElementById('tabFlows').textContent = t('tabFlows');
-    document.getElementById('tabInfra').textContent = t('tabInfra');
-    document.getElementById('tabConcepts').textContent = t('tabConcepts');
+    const tabGraph = document.getElementById('tabGraph');
+    const tabInfra = document.getElementById('tabInfra');
+    if (tabGraph) {
+      tabGraph.textContent = t('tabMap');
+      tabGraph.classList.toggle('active', state.tab === 'graph');
+    }
+    if (tabInfra) {
+      tabInfra.textContent = t('tabInfra');
+      tabInfra.classList.toggle('active', state.tab === 'infra');
+    }
 
     const searchEl = document.getElementById('searchInput');
     searchEl.placeholder = t('searchPlaceholder');
@@ -1993,19 +1996,15 @@ export function renderAtlasHtml(dataset) {
       '<span class="progress-dot ' + (hasDebt ? 'has-debt' : '') + '"></span>' +
       DATA.stats.verified + '/' + DATA.stats.total;
 
+    const subbar = document.getElementById('subbar');
+    if (subbar) {
+      subbar.style.display = state.tab === 'graph' ? 'flex' : 'none';
+    }
+
     const filters = [
       { id: 'all', label: t('filterAll') + ' (' + DATA.stats.total + ')' },
-      { id: 'fe', label: t('filterFe') },
-      { id: 'boundary', label: t('filterBoundary') },
-      { id: 'be', label: t('filterBe') },
-    ];
-    if (hasInfraNodes) {
-      filters.push({ id: 'infra', label: t('filterInfra') });
-    }
-    filters.push(
       { id: 'draft', label: t('filterDraft') + ' (' + DATA.stats.draft + ')' },
-      { id: 'verified', label: t('filterVerified') + ' (' + DATA.stats.verified + ')' }
-    );
+    ];
     if (DATA.stats.stale > 0) {
       filters.push({ id: 'stale', label: t('filterStale') + ' (' + DATA.stats.stale + ')' });
     }
@@ -2041,11 +2040,6 @@ export function renderAtlasHtml(dataset) {
       overviewBtn.classList.toggle('active', state.selectedId === archNode.id);
     } else {
       overviewBtn.style.display = 'none';
-    }
-
-    const legendEl = document.getElementById('legendText');
-    if (legendEl) {
-      legendEl.innerHTML = '● ' + esc(t('legendVerified')) + ' &nbsp; ○ ' + esc(t('legendDraft'));
     }
   }
 
@@ -3324,16 +3318,10 @@ export function renderAtlasHtml(dataset) {
         stage.innerHTML = renderOntologySvg(visible);
         bindOntologyCanvasInteractions();
       }
-    } else if (state.tab === 'flows') {
-      stage.className = 'stage scroll-stage';
-      stage.innerHTML = renderListView('flow');
-    } else if (state.tab === 'infra') {
+    } else {
       stage.className = 'stage scroll-stage';
       stage.innerHTML = renderInfraWorkspace();
       bindErdInteractions();
-    } else {
-      stage.className = 'stage scroll-stage';
-      stage.innerHTML = renderListView('concept');
     }
 
     renderInspector();
@@ -3383,8 +3371,6 @@ export function renderAtlasHtml(dataset) {
 
   document.querySelectorAll('.nav-tab').forEach((btn) => {
     btn.addEventListener('click', () => {
-      document.querySelectorAll('.nav-tab').forEach((b) => b.classList.remove('active'));
-      btn.classList.add('active');
       state.tab = btn.getAttribute('data-tab');
       cam.initialized = false;
       render();
@@ -3392,6 +3378,7 @@ export function renderAtlasHtml(dataset) {
   });
 
   document.getElementById('progressBtn').addEventListener('click', () => {
+    state.tab = 'graph';
     state.filter = state.filter === 'draft' ? 'all' : 'draft';
     cam.initialized = false;
     render();
