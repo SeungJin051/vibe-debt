@@ -130,7 +130,7 @@ test('EN/KO language config persists, scaffolds Korean human sections, and compi
     assert.equal(built.language, 'ko');
     const html = fs.readFileSync(built.outputPath, 'utf8');
     assert.match(html, /<html lang="ko"/);
-    assert.match(html, /아틀라스 검색\.\.\./);
+    assert.match(html, /기능, 파일명, 키워드 검색\.\.\./);
     const scripts = [...html.matchAll(/<script(?:\s+[^>]*)?>([\s\S]*?)<\/script>/g)];
     assert.doesNotThrow(() => new Function(scripts[1][1]));
   } finally {
