@@ -59,59 +59,73 @@ They complement each other: the faster agents ship code, the more valuable an ex
 
 ---
 
-## Quick Start
+## Quick Start (3 Steps)
 
 Requires **Node.js 22+** (zero `npm install`, zero external dependencies).
 
-### 1. Install the plugin
-
 ```bash
-# Antigravity (agy) — native plugin (skills + rules + SessionStart hook)
-agy plugin install https://github.com/SeungJin051/vibedebt
+# 1. Clone once & link skills into your installed AI agents (Antigravity / Claude / Codex / Cursor)
+git clone https://github.com/SeungJin051/vibedebt.git ~/.vibedebt/plugin
+node ~/.vibedebt/plugin/bin/vibedebt.mjs setup
+npm link --prefix ~/.local ~/.vibedebt/plugin   # exposes `vibedebt` globally (optional)
+
+# 2. Open live Atlas inside ANY team repo (auto-initializes externally + opens browser + live-reload)
+cd /path/to/your-repo
+vibedebt
+
+# 3. Talk to ANY AI coding agent naturally
+#    "Map how tools/call flows end-to-end into vibedebt"
+#    "Teach me one unverified draft note"
 ```
 
-See [INSTALL.md](./INSTALL.md) for **Claude Code**, **Cursor**, **Codex**, **Private Git sync**, and **optional Obsidian Vault** setup.
+*(Prefer Antigravity's native installer? `agy plugin install https://github.com/SeungJin051/vibedebt` works out of the box. See [INSTALL.md](./INSTALL.md) for Private Git sync & optional Obsidian Vault.)*
 
-### 2. Try the included MCP Gateway demo in 2 seconds
+### Try the included MCP Gateway demo in 2 seconds
 
 ```bash
 npm run demo
 # Builds examples/mcp-gateway-demo/repos/demo-mcp-gateway/atlas.html
 ```
 
-Open `examples/mcp-gateway-demo/repos/demo-mcp-gateway/atlas.html` in any browser to explore the 5-lane monochrome dark-first ontology graph (pan/zoom/drag/`▶ Trace`), interactive **Infra & DB** tab (Nginx/EKS `ap-northeast-2`, PostgreSQL 4-table SVG ERD, GitHub Actions CI/CD stage track), Draft vs. Verified debt progress, concept backlinks, and legacy guardrails.
+Open `examples/mcp-gateway-demo/repos/demo-mcp-gateway/atlas.html` in any browser to explore the 5-lane monochrome dark-first ontology graph (pan/zoom/drag/`▶ Trace`), resizable inspector, keyboard shortcuts (`/` search · `S` study · `N` next draft · `T` trace), interactive **Infra & DB** tab (Nginx/EKS `ap-northeast-2`, PostgreSQL 4-table SVG ERD, GitHub Actions CI/CD stage track), Draft vs. Verified debt progress, and legacy guardrails.
 
-### 3. Use in your daily workflow (zero quizzes, zero flow interruption)
+### Daily Workflow (Zero Quizzes · Zero Vendor Lock-In)
 
-| Moment | What you run / say | What happens |
-|---|---|---|
-| **Session start** | *(Automatic via `SessionStart` hook)* | Injects your personal `## Guardrails` + unverified draft & stale counts |
-| **Before a ticket** | *"Recall my vibedebt map for MCP gateway"* (`vibedebt-recall`) | Loads flows, FE-BE contracts, and legacy traps before coding |
-| **After building** | *"Map how tools/call flows end-to-end"* (`vibedebt-map`) | Traces code read-only, writes external Markdown (`status: draft`), compiles `atlas.html` |
-| **Infra & DB scan** | *"Map Nginx, DB tables, regions, and CI/CD"* (`vibedebt-infra`) | Scans declarative IaC/schema/workflow configs into `infra` / `schema` / `pipeline` notes |
-| **2-min study loop** | *"Teach me one unverified draft note"* (`vibedebt-study`) or click **`Study`** in `atlas.html` | Explains Trigger → Why → Code Lines → Failure Modes via **any AI agent** (Copy Prompt or auto-detected `claude`/`codex`/`gemini`/custom CLI), saves your 1-line takeaway, and marks `verified` |
-| **30s PR review** | `vibedebt verify tools-call-flow` (or 1-click in `vibedebt serve`) | Marks reviewed nodes `verified` without touching a byte of your notes |
-| **After code edits** | *"Sync my vibedebt atlas"* (`vibedebt-sync`) | Checks `git diff -w`, refreshes only stale nodes (reopening changed ones as `draft`) |
+You never need to memorize skill names or 12 CLI flags:
+
+- **In your AI chat** (Antigravity, Claude Code, Cursor, Codex, Gemini): just say *"Map this flow into vibedebt"*, *"Scan infra & DB schemas"*, *"Sync vibedebt"*, or *"Teach me one unverified draft"*.
+- **In your browser** (`vibedebt`): stays open with **real-time SSE auto-sync** (`● Live`). Press **`S`** to study any node (1-click Copy Prompt for any AI, or direct `claude`/`codex`/`gemini`/custom CLI), type a 1-line takeaway → **`✓ Save & Verify`**, and press **`N`** for the next draft.
 
 ---
 
 ## CLI Reference
 
-All deterministic operations live behind one zero-dependency CLI (`bin/vibedebt.mjs`):
+Day-to-day commands (shown by `vibedebt --help`):
 
 ```bash
-node ./bin/vibedebt.mjs init --repo /path/to/repo [--atlas ~/my-atlas] [--lang en|ko] [--editor vscode|cursor] [--tutor auto|claude|codex|gemini|custom]
-node ./bin/vibedebt.mjs scan --repo /path/to/repo                    # Fast stack/infra/hotspot radar (<200ms)
-node ./bin/vibedebt.mjs status --repo /path/to/repo
-node ./bin/vibedebt.mjs stale --repo /path/to/repo                   # Whitespace-safe diff + file:line anchor check
-node ./bin/vibedebt.mjs study [<slug>] [--run] [--tutor auto|...]    # Generate (or run) a 2-min study prompt on any AI CLI
-node ./bin/vibedebt.mjs takeaway <slug> "<summary>" --verify         # Save your 1-line note + mark verified atomically
-node ./bin/vibedebt.mjs verify <slug-or-title> [--all] [--unverify]
-node ./bin/vibedebt.mjs guardrail <slug> "Never call legacyFetch()"  # Append guardrail without touching auto-block
-node ./bin/vibedebt.mjs recall --repo /path/to/repo --query "mcp"
-node ./bin/vibedebt.mjs build --repo /path/to/repo [--lang en|ko] [--editor vscode]
-node ./bin/vibedebt.mjs serve --repo /path/to/repo [--port 4173]     # Live UI: 1-click Verify, Study & Repay, inline Guardrails
+vibedebt                     # Auto-init + live server + open browser + real-time SSE auto-reload
+vibedebt setup               # Auto-detect & link skills into Antigravity / Claude / Codex / Cursor
+vibedebt study [<slug>]      # Generate (or --run on any AI CLI) a 2-min briefing prompt
+vibedebt status              # Draft count + git-verified stale & drifted file:line check
+vibedebt verify <slug>       # Mark a note owned (verified) without touching its text
 ```
+
+<details>
+<summary>Agent &amp; plumbing commands (<code>vibedebt help --all</code>)</summary>
+
+```bash
+vibedebt init [--repo <dir>] [--atlas ~/my-atlas] [--lang en|ko] [--editor vscode|cursor] [--tutor auto|claude|codex|gemini|custom]
+vibedebt scan [--repo <dir>]                                          # Fast stack/infra/hotspot radar (<200ms)
+vibedebt stale [--repo <dir>]                                         # Whitespace-safe diff (-w) + file:line drift check
+vibedebt sync-note --type <...> --title <...> --source-files <...>    # Deterministic note writer (used by agent skills)
+vibedebt takeaway <slug> "<summary>" --verify                         # Save your 1-line takeaway + mark verified
+vibedebt guardrail <slug> "Never call legacyFetch()"                  # Append guardrail without touching auto-block
+vibedebt recall --repo <dir> --query "mcp"
+vibedebt build [--repo <dir>] [--lang en|ko] [--editor vscode]        # Compile standalone offline atlas.html
+vibedebt serve [--repo <dir>] [--port 4173] [--tutor-cmd "<cmd>"]     # Start live server without opening browser
+```
+
+</details>
 
 ## Run Tests
 
@@ -119,7 +133,7 @@ node ./bin/vibedebt.mjs serve --repo /path/to/repo [--port 4173]     # Live UI: 
 npm test
 ```
 
-Verifies frontmatter round-tripping, dynamic ERD/pipeline table parsing, zero-footprint guards, source-file proof checks, human-note preservation, draft/verified transitions, whitespace-safe git staleness & line-anchor drift checks, active-file guardrail ranking, fast repo scanning, provider-agnostic study prompt & custom CLI runner, live `vibedebt serve` HTTP endpoints, single-file HTML compilation, and `SessionStart` protojson hook contracts.
+Verifies frontmatter round-tripping, dynamic ERD/pipeline table parsing, zero-footprint guards, source-file proof checks, human-note preservation, draft/verified transitions, whitespace-safe git staleness & line-anchor drift checks, active-file guardrail ranking, fast repo scanning, provider-agnostic study prompt & custom CLI runner, one-command `setup` auto-installer, SSE live-reload & port fallback, single-file HTML compilation, and `SessionStart` protojson hook contracts.
 
 ## License
 

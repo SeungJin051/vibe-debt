@@ -1,11 +1,13 @@
 #!/usr/bin/env node
 /**
- * Zero-dependency local live server (`vibedebt serve`) using built-in node:http.
- * Binds strictly to 127.0.0.1 and enables 1-click Verify / Unverify and inline
- * Guardrail authoring directly inside atlas.html while keeping Markdown as the
- * single source of truth.
+ * Zero-dependency local live server (`vibedebt` / `vibedebt serve`) using built-in node:http.
+ * Binds strictly to 127.0.0.1 and enables:
+ * - Real-time SSE auto-sync (`GET /api/events`) when Markdown notes change on disk
+ * - 1-click Verify / Unverify, inline Guardrail authoring, and Takeaway persistence
+ * - Provider-agnostic Study & Repay CLI bridge (`POST /api/study`)
  */
 
+import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -15,6 +17,7 @@ import { buildStudyPrompt, detectAvailableTutors, runTutorCli } from './study_no
 import { addGuardrail, addTakeaway, verifyNote } from './verify_note.mjs';
 
 const MAX_BODY_BYTES = 32 * 1024;
+const ATLAS_SUBDIRS = ['flows', 'modules', 'infra', 'schemas', 'pipelines'];
 
 function isAllowedLocalHost(hostHeader) {
   if (!hostHeader) return true;
@@ -55,6 +58,57 @@ function sendJson(res, statusCode, payload) {
   res.end(body);
 }
 
+function createAtlasWatcher(ctx, onChange) {
+  const watchers = [];
+  const watchDirs = [
+    ctx.repoAtlasDir,
+    ...ATLAS_SUBDIRS.map((sub) => path.join(ctx.repoAtlasDir, sub)),
+    ctx.conceptsDir,
+  ];
+  let debounceTimer = null;
+
+  const trigger = (filename) => {
+    if (filename && !String(filename).endsWith('.md')) return;
+    if (debounceTimer) clearTimeout(debounceTimer);
+    debounceTimer = setTimeout(() => {
+      debounceTimer = null;
+      onChange(String(filename || ''));
+    }, 140);
+  };
+
+  for (const dir of watchDirs) {
+    if (!fs.existsSync(dir)) continue;
+    try {
+      const watcher = fs.watch(dir, { persistent: false }, (_eventType, filename) => {
+        trigger(filename);
+      });
+      watcher.on('error', () => {
+        // Ignore transient directory rename/removal errors
+      });
+      watchers.push(watcher);
+    } catch {
+      // Ignore platforms or restricted directories where fs.watch is unavailable
+    }
+  }
+
+  return {
+    close() {
+      if (debounceTimer) {
+        clearTimeout(debounceTimer);
+        debounceTimer = null;
+      }
+      for (const w of watchers) {
+        try {
+          w.close();
+        } catch {
+          // ignore
+        }
+      }
+      watchers.length = 0;
+    },
+  };
+}
+
 export function createAtlasServer({
   repoPath = process.cwd(),
   atlasDir = '',
@@ -64,8 +118,10 @@ export function createAtlasServer({
   tutorProvider = '',
   tutorCommand = '',
   skipStale = false,
+  watch = true,
 } = {}) {
   const opts = { repoPath, atlasDir, repoSlug, language, editorScheme, skipStale };
+  const sseClients = new Set();
 
   function loadLiveDataset() {
     const ctx = resolveRepoContext(opts.repoPath, {
@@ -82,7 +138,32 @@ export function createAtlasServer({
     return { ctx, dataset };
   }
 
-  return http.createServer(async (req, res) => {
+  function broadcastUpdate(reason = 'change') {
+    if (sseClients.size === 0) return;
+    const payload = `event: update\ndata: ${JSON.stringify({ reason, at: Date.now() })}\n\n`;
+    for (const client of sseClients) {
+      try {
+        client.write(payload);
+      } catch {
+        sseClients.delete(client);
+      }
+    }
+  }
+
+  let watcher = null;
+  if (watch) {
+    try {
+      const ctx = resolveRepoContext(opts.repoPath, {
+        atlasDir: opts.atlasDir || undefined,
+        repoSlug: opts.repoSlug || undefined,
+      });
+      watcher = createAtlasWatcher(ctx, (file) => broadcastUpdate(file || 'fs'));
+    } catch {
+      watcher = null;
+    }
+  }
+
+  const server = http.createServer(async (req, res) => {
     if (!isAllowedLocalHost(req.headers.host)) {
       sendJson(res, 403, { error: 'Forbidden host' });
       return;
@@ -99,6 +180,20 @@ export function createAtlasServer({
           'Cache-Control': 'no-store',
         });
         res.end(html);
+        return;
+      }
+
+      if (req.method === 'GET' && url.pathname === '/api/events') {
+        res.writeHead(200, {
+          'Content-Type': 'text/event-stream; charset=utf-8',
+          'Cache-Control': 'no-cache, no-transform',
+          Connection: 'keep-alive',
+        });
+        res.write(`event: connected\ndata: ${JSON.stringify({ live: true })}\n\n`);
+        sseClients.add(res);
+        req.on('close', () => {
+          sseClients.delete(res);
+        });
         return;
       }
 
@@ -130,6 +225,7 @@ export function createAtlasServer({
         });
         buildAtlasHtml(opts);
         const { dataset } = loadLiveDataset();
+        broadcastUpdate('verify');
         sendJson(res, 200, { ok: true, result, dataset });
         return;
       }
@@ -147,6 +243,7 @@ export function createAtlasServer({
         });
         buildAtlasHtml(opts);
         const { dataset } = loadLiveDataset();
+        broadcastUpdate('guardrail');
         sendJson(res, 200, { ok: true, result, dataset });
         return;
       }
@@ -166,6 +263,7 @@ export function createAtlasServer({
         });
         buildAtlasHtml(opts);
         const { dataset } = loadLiveDataset();
+        broadcastUpdate('takeaway');
         sendJson(res, 200, { ok: true, result, dataset });
         return;
       }
@@ -220,22 +318,65 @@ export function createAtlasServer({
       sendJson(res, 400, { error: err.message || 'Bad request' });
     }
   });
+
+  server.on('close', () => {
+    if (watcher) watcher.close();
+    for (const client of sseClients) {
+      try {
+        client.end();
+      } catch {
+        // ignore
+      }
+    }
+    sseClients.clear();
+  });
+
+  return server;
 }
 
-export function startAtlasServer({ port = 4173, host = '127.0.0.1', ...options } = {}) {
+export function startAtlasServer({
+  port = 4173,
+  host = '127.0.0.1',
+  allowPortFallback = true,
+  maxPortAttempts = 15,
+  ...options
+} = {}) {
   const server = createAtlasServer(options);
+
   return new Promise((resolve, reject) => {
-    server.once('error', reject);
-    server.listen(port, host, () => {
-      const addr = server.address();
-      const actualPort = typeof addr === 'object' && addr ? addr.port : port;
-      resolve({
-        server,
-        host,
-        port: actualPort,
-        url: `http://${host}:${actualPort}`,
+    let attempt = 0;
+
+    const tryListen = (candidatePort) => {
+      const onError = (err) => {
+        if (
+          err &&
+          err.code === 'EADDRINUSE' &&
+          allowPortFallback &&
+          candidatePort > 0 &&
+          attempt < maxPortAttempts
+        ) {
+          attempt += 1;
+          tryListen(candidatePort + 1);
+          return;
+        }
+        reject(err);
+      };
+
+      server.once('error', onError);
+      server.listen(candidatePort, host, () => {
+        server.removeListener('error', onError);
+        const addr = server.address();
+        const actualPort = typeof addr === 'object' && addr ? addr.port : candidatePort;
+        resolve({
+          server,
+          host,
+          port: actualPort,
+          url: `http://${host}:${actualPort}`,
+        });
       });
-    });
+    };
+
+    tryListen(port);
   });
 }
 
@@ -259,26 +400,28 @@ function parseCliArgs(argv) {
   return args;
 }
 
-const isMain = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
-if (isMain) {
+const isDirectRun =
+  process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+
+if (isDirectRun) {
   const args = parseCliArgs(process.argv.slice(2));
   const port = args.port ? Number(args.port) : 4173;
   startAtlasServer({
-    port: Number.isFinite(port) ? port : 4173,
     repoPath: args.repo || process.cwd(),
-    atlasDir: args.atlas || args.vault || '',
+    atlasDir: args.atlas || '',
     repoSlug: args['repo-slug'] || '',
-    language: args.lang || args.language || '',
+    language: args.lang || '',
     editorScheme: args.editor || '',
     tutorProvider: args.tutor || '',
     tutorCommand: args['tutor-cmd'] || '',
     skipStale: Boolean(args['skip-stale']),
+    port,
   })
     .then(({ url }) => {
-      console.log(`vibedebt live Atlas listening at ${url} (Press Ctrl+C to stop)`);
+      console.log(`vibedebt live Atlas running at ${url} (live-reload enabled, Ctrl+C to stop)`);
     })
     .catch((err) => {
-      console.error(err.message);
+      console.error(`[vibedebt serve] ${err.message}`);
       process.exit(1);
     });
 }

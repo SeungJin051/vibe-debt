@@ -1,9 +1,11 @@
 #!/usr/bin/env node
 /**
  * Unified zero-dependency CLI entrypoint for vibedebt.
- * Subcommands: init | status | stale | sync-note | build | recall
+ * Human commands (porcelain): vibedebt (auto-init + live Atlas) | setup | study | status | verify
+ * Agent/plumbing commands (`vibedebt help --all`): init | scan | stale | sync-note | takeaway | guardrail | build | serve | recall
  */
 
+import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { initRepoConfig, resolveRepoContext } from '../scripts/config.mjs';
@@ -13,6 +15,7 @@ import { checkStale } from '../scripts/check_stale.mjs';
 import { buildAtlasHtml, loadAtlasDataset } from '../scripts/build_html.mjs';
 import { scanRepo } from '../scripts/scan_repo.mjs';
 import { startAtlasServer } from '../scripts/serve_atlas.mjs';
+import { setupAgents } from '../scripts/setup_agents.mjs';
 import { buildStudyPrompt, detectAvailableTutors, runTutorCli } from '../scripts/study_note.mjs';
 
 function parseArgs(argv) {
@@ -28,6 +31,8 @@ function parseArgs(argv) {
         args[key] = next;
         i += 1;
       }
+    } else if (token === '-h') {
+      args.h = true;
     } else {
       args._.push(token);
     }
@@ -45,42 +50,178 @@ function readStdinSync() {
   return fs.readFileSync(0, 'utf8');
 }
 
-function printHelp() {
-  console.log(`vibedebt v0.5.0 — Zero-footprint codebase & infra atlas for AI coding agents
+function openBrowser(url) {
+  if (process.env.CI || process.env.VIBEDEBT_NO_OPEN === '1') return false;
+  let cmd = '';
+  let args = [];
+  if (process.platform === 'darwin') {
+    cmd = 'open';
+    args = [url];
+  } else if (process.platform === 'win32') {
+    cmd = 'cmd';
+    args = ['/c', 'start', '', url];
+  } else {
+    cmd = 'xdg-open';
+    args = [url];
+  }
+  try {
+    const child = spawn(cmd, args, { detached: true, stdio: 'ignore' });
+    child.on('error', () => {
+      // Headless or browser opener unavailable; URL is already printed
+    });
+    child.unref();
+    return true;
+  } catch {
+    return false;
+  }
+}
 
-Usage:
-  vibedebt init [--repo <dir>] [--atlas <dir>] [--slug <name>] [--lang <en|ko>]
-                [--editor <vscode|cursor>] [--tutor <auto|claude|codex|gemini|custom>] [--tutor-cmd "<cmd>"]
-  vibedebt scan [--repo <dir>] [--window <commits>]
+function printHelp(showAll = false) {
+  if (!showAll) {
+    console.log(`vibedebt v0.6.0 — Zero-footprint architecture atlas & comprehension debt tracker
+
+Quick Start:
+  vibedebt                     Open live Atlas for current repo (auto-init + browser + live-reload)
+  vibedebt setup               Link skills into detected AI agents (Antigravity / Claude / Codex / Cursor)
+  vibedebt study [<slug>]      Get a quiz-free 2-min briefing prompt (or --run with any local AI CLI)
+  vibedebt status              Check draft count and git-verified stale notes
+  vibedebt verify <slug>       Mark a note owned (verified) without touching its text
+
+Options for default launch:
+  --lang <en|ko>               Atlas UI & template language
+  --editor <vscode|cursor>     Click file:line anchors to open in IDE
+  --tutor <auto|claude|codex|gemini|custom>   Default AI CLI for Study panel
+  --no-open                    Start live server without opening browser
+
+Run "vibedebt help --all" to see all agent & plumbing commands.`);
+    return;
+  }
+
+  console.log(`vibedebt v0.6.0 — Full CLI Reference (Human + Agent Plumbing)
+
+Human Commands:
+  vibedebt [open] [--repo <dir>] [--port <4173>] [--lang <en|ko>] [--editor <vscode|cursor>]
+                  [--tutor <auto|claude|codex|gemini|custom>] [--tutor-cmd "<cmd>"] [--no-open]
+  vibedebt setup [--agents <antigravity,claude,codex,cursor>] [--dry-run] [--json]
+  vibedebt study [<slug-or-title>] [--lang <en|ko>] [--question "..."] [--run]
+                 [--tutor <auto|claude|codex|gemini|custom>] [--tutor-cmd "<cmd>"]
   vibedebt status [--repo <dir>] [--atlas <dir>]
+  vibedebt verify [<slug-or-title> | --all] [--unverify] [--include-concepts] [--no-html]
+
+Agent & Plumbing Commands:
+  vibedebt init [--repo <dir>] [--atlas <dir>] [--slug <name>] [--lang <en|ko>]
+                [--editor <vscode|cursor>] [--tutor <...>] [--tutor-cmd "<cmd>"]
+  vibedebt scan [--repo <dir>] [--window <commits>]
   vibedebt stale [--repo <dir>] [--atlas <dir>]
   vibedebt sync-note --type <architecture|flow|module|infra|schema|pipeline|concept> --title <title>
                      [--slug <slug>] [--layer <fe,be,boundary,infra>] [--source-files <a,b>]
                      [--provider <name>] [--engine <db>] [--region <region>] [--env <prod>] [--trigger <expr>]
                      [--tags <t1,t2>] [--status <draft|verified>] [--lang <en|ko>]
                      [--body-file <file>] [--no-html]
-  vibedebt study [<slug-or-title>] [--lang <en|ko>] [--question "..."] [--run] [--tutor <auto|claude|codex|gemini|custom>]
   vibedebt takeaway <slug-or-title> "<summary>" [--verify] [--no-html]
-  vibedebt verify [<slug-or-title> | --all] [--unverify] [--include-concepts] [--no-html]
   vibedebt guardrail <slug-or-title> <rule> [--no-html]
   vibedebt build [--repo <dir>] [--atlas <dir>] [--repo-slug <slug>] [--lang <en|ko>] [--editor <scheme>] [--out <file>]
   vibedebt serve [--repo <dir>] [--atlas <dir>] [--repo-slug <slug>] [--port <4173>]
-                 [--lang <en|ko>] [--editor <scheme>] [--tutor <auto|claude|codex|gemini|custom>] [--tutor-cmd "<cmd>"]
-  vibedebt recall [--repo <dir>] [--query <keyword>]
-`);
+                 [--lang <en|ko>] [--editor <scheme>] [--tutor <...>] [--tutor-cmd "<cmd>"] [--no-open]
+  vibedebt recall [--repo <dir>] [--query <keyword>]`);
+}
+
+function formatSetupSummary(res) {
+  const lines = [];
+  lines.push(`vibedebt setup (${res.dryRun ? 'dry-run' : 'complete'})`);
+  lines.push(`Plugin: ${res.pluginRoot} (${res.skillsCount} skills)`);
+  if (res.configured.length === 0) {
+    lines.push('No agent config dirs (~/.gemini, ~/.claude, ~/.codex, ~/.cursor) detected yet.');
+    lines.push('Tip: pass --agents claude,cursor to create and link them explicitly.');
+  } else {
+    for (const item of res.configured) {
+      const counts = item.installed.map((x) => `${x.skill || item.mode}:${x.action}`).join(', ');
+      lines.push(`- ${item.label}: ${counts}`);
+    }
+  }
+  const tutors = (res.availableTutors || []).map((t) => t.id).join(', ');
+  lines.push(`Detected local tutor CLIs: ${tutors || 'none (Copy Study Prompt works with any AI)'}`);
+  lines.push('Next step: cd into any repo and run `vibedebt`.');
+  return lines.join('\n');
 }
 
 const args = parseArgs(process.argv.slice(2));
-const cmd = args._[0];
+const cmd = args._[0] || '';
 
-if (!cmd || cmd === 'help' || args.help || args.h) {
-  printHelp();
+if (cmd === 'help' || args.help || args.h) {
+  printHelp(Boolean(args.all));
   process.exit(0);
 }
 
 (async () => {
   try {
-    if (cmd === 'init') {
+    if (!cmd || cmd === 'open' || cmd === 'serve') {
+      const repoPath = args.repo || process.cwd();
+      const atlasDir = args.atlas || args.vault || '';
+      const repoSlug = args['repo-slug'] || '';
+      const isDefaultLaunch = !cmd || cmd === 'open';
+
+      let ctx = resolveRepoContext(repoPath, {
+        atlasDir,
+        repoSlug,
+        language: args.lang || args.language || '',
+        editorScheme: args.editor || '',
+        tutorProvider: args.tutor || '',
+        tutorCommand: args['tutor-cmd'] || '',
+      });
+
+      if (isDefaultLaunch && !ctx.configured && !atlasDir && !repoSlug) {
+        initRepoConfig({
+          repoPath,
+          atlasDir,
+          language: args.lang || args.language || '',
+          editorScheme: args.editor || '',
+          tutorProvider: args.tutor || '',
+          tutorCommand: args['tutor-cmd'] || '',
+          allowInsideRepo: Boolean(args['allow-inside-repo']),
+        });
+        ctx = resolveRepoContext(repoPath, {
+          atlasDir,
+          repoSlug,
+          language: args.lang || args.language || '',
+          editorScheme: args.editor || '',
+          tutorProvider: args.tutor || '',
+          tutorCommand: args['tutor-cmd'] || '',
+        });
+      }
+
+      const port = args.port ? Number(args.port) : 4173;
+      const { url } = await startAtlasServer({
+        port: Number.isFinite(port) ? port : 4173,
+        repoPath: ctx.repoRoot,
+        atlasDir: ctx.atlasDir,
+        repoSlug: ctx.repoSlug,
+        language: args.lang || args.language || '',
+        editorScheme: args.editor || '',
+        tutorProvider: args.tutor || '',
+        tutorCommand: args['tutor-cmd'] || '',
+        skipStale: Boolean(args['skip-stale']),
+      });
+
+      if (isDefaultLaunch && !args['no-open']) {
+        openBrowser(url);
+      }
+
+      console.log(`vibedebt Atlas → ${url}`);
+      console.log(`Atlas folder   → ${ctx.repoAtlasDir}`);
+      console.log('Live auto-sync enabled (Ctrl+C to stop).');
+    } else if (cmd === 'setup') {
+      const res = setupAgents({
+        homeDir: args.home || undefined,
+        agents: splitCsv(args.agents),
+        dryRun: Boolean(args['dry-run']),
+      });
+      if (args.json) {
+        console.log(JSON.stringify(res, null, 2));
+      } else {
+        console.log(formatSetupSummary(res));
+      }
+    } else if (cmd === 'init') {
       const res = initRepoConfig({
         repoPath: args.repo || process.cwd(),
         atlasDir: args.atlas || args.vault || '',
@@ -269,20 +410,6 @@ if (!cmd || cmd === 'help' || args.help || args.h) {
         skipStale: Boolean(args['skip-stale']),
       });
       console.log(JSON.stringify(res, null, 2));
-    } else if (cmd === 'serve') {
-      const port = args.port ? Number(args.port) : 4173;
-      const { url } = await startAtlasServer({
-        port: Number.isFinite(port) ? port : 4173,
-        repoPath: args.repo || process.cwd(),
-        atlasDir: args.atlas || args.vault || '',
-        repoSlug: args['repo-slug'] || '',
-        language: args.lang || args.language || '',
-        editorScheme: args.editor || '',
-        tutorProvider: args.tutor || '',
-        tutorCommand: args['tutor-cmd'] || '',
-        skipStale: Boolean(args['skip-stale']),
-      });
-      console.log(`vibedebt live Atlas listening at ${url} (Press Ctrl+C to stop)`);
     } else if (cmd === 'recall') {
       const ctx = resolveRepoContext(args.repo || process.cwd(), {
         atlasDir: args.atlas || args.vault || '',
@@ -327,7 +454,7 @@ if (!cmd || cmd === 'help' || args.help || args.h) {
       );
     } else {
       console.error(`Unknown command: ${cmd}`);
-      printHelp();
+      printHelp(false);
       process.exit(1);
     }
   } catch (err) {

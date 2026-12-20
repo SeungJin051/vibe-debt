@@ -251,8 +251,98 @@ export function renderAtlasHtml(dataset) {
   }
   .lang-btn:hover { border-color: var(--line-strong); color: var(--ink); background: var(--surface-hover); }
 
-  /* Workspace */
-  .workspace { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) 440px; min-height: 0; overflow: hidden; }
+  /* Workspace + Resizable Inspector Splitter */
+  .workspace {
+    position: relative;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 5px var(--inspector-w, 440px);
+    min-height: 0;
+    overflow: hidden;
+  }
+  .workspace.resizing { user-select: none; cursor: col-resize; }
+  .splitter {
+    background: transparent;
+    cursor: col-resize;
+    position: relative;
+    z-index: 8;
+    transition: background 0.14s ease;
+  }
+  .splitter::after {
+    content: "";
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: 2px;
+    width: 1px;
+    background: var(--line);
+    transition: background 0.14s ease, width 0.14s ease;
+  }
+  .splitter:hover::after, .workspace.resizing .splitter::after {
+    background: var(--line-strong);
+    width: 2px;
+    left: 1px;
+  }
+
+  .live-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 2px 7px;
+    border-radius: 999px;
+    border: 1px solid var(--line);
+    font-family: var(--font-mono);
+    font-size: 11px;
+    color: var(--ink-3);
+    flex-shrink: 0;
+    transition: border-color 0.2s ease, color 0.2s ease;
+  }
+  .live-pill.synced { border-color: var(--line-focus); color: var(--ink); }
+  .live-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--ink-2);
+  }
+  .live-pill.synced .live-dot { background: var(--line-focus); }
+
+  .onboarding-card {
+    max-width: 560px;
+    margin: 48px auto;
+    padding: 24px 26px;
+    background: var(--surface);
+    border: 1px solid var(--line-strong);
+    border-radius: 8px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    animation: panel-enter 0.2s ease;
+  }
+  .onboarding-card h2 {
+    margin: 0;
+    font-size: 16px;
+    font-weight: 600;
+    letter-spacing: -0.02em;
+    color: var(--ink);
+  }
+  .onboarding-card p {
+    margin: 0;
+    font-size: 13px;
+    color: var(--ink-2);
+    line-height: 1.6;
+  }
+  .onboarding-prompt {
+    padding: 10px 12px;
+    background: var(--bg);
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    font-family: var(--font-mono);
+    font-size: 12px;
+    color: var(--ink);
+    white-space: pre-wrap;
+    word-break: break-word;
+  }
+  .onboarding-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+
   .canvas-col { position: relative; display: grid; grid-template-rows: auto 1fr; min-width: 0; min-height: 0; background: var(--bg-subtle); }
 
   /* Subbar */
@@ -871,6 +961,7 @@ export function renderAtlasHtml(dataset) {
       padding: 0 16px;
     }
     .workspace { grid-template-columns: minmax(0, 1fr); }
+    .splitter { display: none; }
     .inspector {
       position: fixed;
       top: 0;
@@ -931,6 +1022,7 @@ export function renderAtlasHtml(dataset) {
     </nav>
 
     <div class="topbar-right">
+      <span class="live-pill" id="livePill" style="display:none" title="Auto-syncing from Atlas Markdown"><span class="live-dot"></span><span id="livePillText">Live</span></span>
       <button class="progress-btn" id="progressBtn" title="Filter unverified draft notes"></button>
       <div class="search-wrap">
         <input class="search-input" id="searchInput" type="search" placeholder="Search atlas..." aria-label="Search atlas" />
@@ -942,7 +1034,7 @@ export function renderAtlasHtml(dataset) {
     </div>
   </header>
 
-  <div class="workspace">
+  <div class="workspace" id="workspace">
     <section class="canvas-col">
       <div class="subbar">
         <div class="filter-links" id="filterLinks"></div>
@@ -955,6 +1047,7 @@ export function renderAtlasHtml(dataset) {
       <main class="stage" id="stage"></main>
     </section>
 
+    <div class="splitter" id="splitter" title="Drag to resize inspector (double-click to reset)"></div>
     <div class="drawer-backdrop" id="drawerBackdrop"></div>
     <aside class="inspector" id="inspector" aria-label="Node Details"></aside>
   </div>
@@ -1087,6 +1180,15 @@ export function renderAtlasHtml(dataset) {
       titleZoomOut: 'Zoom out',
       titleFit: 'Fit ontology to viewport',
       titleReset: 'Reset dragged positions',
+      liveBadge: 'Live',
+      liveSynced: 'Synced',
+      nextDraftBtn: 'Next Draft →',
+      navBackTitle: 'Previous node',
+      onboardingTitle: 'Atlas is ready — map your first flow',
+      onboardingDesc: 'No flow or module notes exist for this repository yet. Paste the prompt below into any AI coding agent (Antigravity, Claude Code, Cursor, Codex, or Gemini) and this map will populate automatically.',
+      onboardingPrompt: 'Map the main execution flows, modules, and architecture of this repository into my vibedebt Atlas.',
+      copyMapPromptBtn: 'Copy Map Prompt',
+      shortcutsHint: 'Keys: / search · S study · N next draft · T trace',
     },
     ko: {
       tabMap: '지도',
@@ -1144,7 +1246,7 @@ export function renderAtlasHtml(dataset) {
       titleVerified: '확인됨',
       titleDraft: '초안 (미확인)',
       titleStale: '변경됨',
-      verifyHint: '미확인 초안 — 이해 후 실행 (vibedebt serve에서는 원클릭 지원):',
+      verifyHint: '미확인 초안 — 이해 후 실행 (vibedebt 실행 시 원클릭 지원):',
       verifyLiveHint: '미확인 초안 — 이해 완료 시 바로 확인 처리:',
       verifyNowBtn: '✓ 확인 완료',
       unverifyBtn: '↺ 초안으로',
@@ -1160,7 +1262,7 @@ export function renderAtlasHtml(dataset) {
       askingBtn: '설명 생성 중…',
       studyAutoOpt: '자동 (감지된 CLI)',
       studyQuestionPlaceholder: '질문 입력 (비우면 2분 아키텍처 브리핑 요청)...',
-      studyOfflineHint: '프롬프트를 복사해 Antigravity, Cursor, Claude Code, Codex, Gemini 등 원하는 AI에 바로 붙여넣거나, vibedebt serve로 로컬 CLI에 직접 질문하세요.',
+      studyOfflineHint: '프롬프트를 복사해 Antigravity, Cursor, Claude Code, Codex, Gemini 등 원하는 AI에 바로 붙여넣거나, vibedebt로 열어 로컬 CLI에 직접 질문하세요.',
       studyNoCliHint: 'PATH에서 로컬 CLI(claude / codex / gemini)를 찾지 못했습니다. 학습 프롬프트 복사로 원하는 AI를 쓰거나 --tutor-cmd로 커스텀 CLI를 연결하세요.',
       takeawayPlaceholder: '내 언어로 1줄 핵심 요약 (내 메모에 저장)...',
       saveTakeawayBtn: '✓ 메모 저장 & 확인 완료',
@@ -1187,14 +1289,47 @@ export function renderAtlasHtml(dataset) {
       titleZoomOut: '축소',
       titleFit: '화면에 그래프 맞추기',
       titleReset: '드래그한 위치 초기화',
+      liveBadge: '라이브',
+      liveSynced: '동기화됨',
+      nextDraftBtn: '다음 초안 →',
+      navBackTitle: '이전 노드로 돌아가기',
+      onboardingTitle: '아틀라스 준비 완료 — 첫 실행 흐름을 매핑해 보세요',
+      onboardingDesc: '아직 이 레포지토리에 매핑된 플로우·모듈 노트가 없습니다. 아래 요청을 Antigravity, Claude Code, Cursor, Codex, Gemini 등 원하는 AI 에이전트에 붙여넣으면 지도가 자동으로 채워집니다.',
+      onboardingPrompt: '이 레포지토리의 핵심 실행 흐름, 모듈 구조, 아키텍처를 vibedebt 아틀라스에 매핑해줘.',
+      copyMapPromptBtn: '매핑 요청 복사',
+      shortcutsHint: '단축키: / 검색 · S 학습 · N 다음 초안 · T 추적',
     },
   };
 
   let savedLang = '';
-  try { savedLang = localStorage.getItem('vibedebt-lang') || ''; } catch {}
+  let savedTheme = '';
+  let savedInspectorW = 0;
+  try {
+    savedLang = localStorage.getItem('vibedebt-lang') || '';
+    savedTheme = localStorage.getItem('vibedebt-theme') || '';
+    savedInspectorW = Number(localStorage.getItem('vibedebt-inspector-w') || 0);
+  } catch {}
+  if (savedTheme === 'light' || savedTheme === 'dark') {
+    document.documentElement.setAttribute('data-theme', savedTheme);
+  }
+  if (savedInspectorW >= 320 && savedInspectorW <= 760) {
+    document.documentElement.style.setProperty('--inspector-w', savedInspectorW + 'px');
+  }
   const defaultLang = (savedLang === 'ko' || savedLang === 'en')
     ? savedLang
     : (DATA.language === 'ko' ? 'ko' : 'en');
+
+  function readHashNodeId() {
+    try {
+      const m = (window.location.hash || '').match(/node=([^&]+)/);
+      if (!m) return null;
+      const decoded = decodeURIComponent(m[1]);
+      if (nodeById.has(decoded)) return decoded;
+      return keyLookup.get(decoded.toLowerCase()) || null;
+    } catch {
+      return null;
+    }
+  }
 
   const NODE_W = 216;
   const NODE_H = 68;
@@ -1202,6 +1337,13 @@ export function renderAtlasHtml(dataset) {
   const GAP_Y = 26;
   const PAD_X = 36;
   const PAD_Y = 64;
+
+  const initialNodeId =
+    readHashNodeId() ||
+    (DATA.nodes.find((n) => n.type === 'flow') ||
+     DATA.nodes.find((n) => n.type === 'module') ||
+     archNode ||
+     DATA.nodes[0] || {}).id || null;
 
   let state = {
     lang: defaultLang,
@@ -1212,14 +1354,11 @@ export function renderAtlasHtml(dataset) {
     drawerOpen: false,
     studyOpen: false,
     studyProvider: DATA.tutorProvider || 'auto',
-    selectedId:
-      (DATA.nodes.find((n) => n.type === 'flow') ||
-       DATA.nodes.find((n) => n.type === 'module') ||
-       archNode ||
-       DATA.nodes[0] || {}).id || null,
+    selectedId: initialNodeId,
     hoveredId: null,
   };
   const studyCache = new Map();
+  const navHistory = [];
 
   function t(key) {
     const dict = I18N[state.lang] || I18N.en;
@@ -1795,6 +1934,15 @@ export function renderAtlasHtml(dataset) {
 
     const themeBtn = document.getElementById('themeBtn');
     themeBtn.title = t('titleTheme');
+
+    const livePill = document.getElementById('livePill');
+    const livePillText = document.getElementById('livePillText');
+    if (livePill && livePillText) {
+      livePill.style.display = DATA.liveApi ? 'inline-flex' : 'none';
+      if (!livePill.classList.contains('synced')) {
+        livePillText.textContent = t('liveBadge');
+      }
+    }
 
     const pBtn = document.getElementById('progressBtn');
     const hasDebt = DATA.stats.draft > 0;
@@ -2759,6 +2907,15 @@ export function renderAtlasHtml(dataset) {
         '</div>';
     }
 
+    const draftCandidates = DATA.nodes.filter((n) => n.type !== 'architecture' && n.status !== 'verified');
+    const hasOtherDraft = draftCandidates.some((n) => n.id !== node.id);
+    const navBackAction = navHistory.length > 0
+      ? '<button class="ghost-btn" id="navBackBtn" title="' + esc(t('navBackTitle')) + '">←</button>'
+      : '';
+    const nextDraftAction = hasOtherDraft
+      ? '<button class="ghost-btn" id="nextDraftBtn" title="N">' + esc(t('nextDraftBtn')) + '</button>'
+      : '';
+
     el.innerHTML =
       '<div class="inspector-mobile-bar">' +
         '<button class="back-btn" id="drawerBackBtn">' + esc(t('backToAtlas')) + '</button>' +
@@ -2775,7 +2932,9 @@ export function renderAtlasHtml(dataset) {
             '<div class="inspector-path">' + esc(node.relPath) + (node.sourceCommit ? ' · @' + esc(node.sourceCommit) : '') + '</div>' +
           '</div>' +
           '<div class="inspector-actions">' +
-            '<button class="ghost-btn" id="toggleStudyBtn">' + esc(t('studyBtn')) + '</button>' +
+            navBackAction +
+            '<button class="ghost-btn" id="toggleStudyBtn" title="S">' + esc(t('studyBtn')) + '</button>' +
+            nextDraftAction +
             liveUnverifyAction +
             '<button class="ghost-btn" id="copyBtn">' + esc(t('copyMdBtn')) + '</button>' +
           '</div>' +
@@ -2807,6 +2966,21 @@ export function renderAtlasHtml(dataset) {
     if (copyBtn) copyBtn.addEventListener('click', () => copyMd(copyBtn));
     const copyBtnMobile = document.getElementById('copyBtnMobile');
     if (copyBtnMobile) copyBtnMobile.addEventListener('click', () => copyMd(copyBtnMobile));
+
+    const navBackBtn = document.getElementById('navBackBtn');
+    if (navBackBtn) {
+      navBackBtn.addEventListener('click', () => {
+        const prevId = navHistory.pop();
+        if (prevId && nodeById.has(prevId)) {
+          selectNode(prevId, true, true, false);
+        }
+      });
+    }
+
+    const nextDraftBtn = document.getElementById('nextDraftBtn');
+    if (nextDraftBtn) {
+      nextDraftBtn.addEventListener('click', () => selectNextDraft());
+    }
 
     const toggleStudyBtn = document.getElementById('toggleStudyBtn');
     if (toggleStudyBtn) {
@@ -2999,9 +3173,24 @@ export function renderAtlasHtml(dataset) {
     }
   }
 
-  function selectNode(id, openDrawer = true, panToNode = false) {
+  function syncUrlHash(id) {
+    if (!id) return;
+    try {
+      const nextHash = '#node=' + encodeURIComponent(id);
+      if (window.location.hash !== nextHash) {
+        window.history.replaceState(null, '', nextHash);
+      }
+    } catch {}
+  }
+
+  function selectNode(id, openDrawer = true, panToNode = false, pushHistory = true) {
     stopTrace();
+    if (pushHistory && state.selectedId && state.selectedId !== id) {
+      navHistory.push(state.selectedId);
+      if (navHistory.length > 30) navHistory.shift();
+    }
     state.selectedId = id;
+    syncUrlHash(id);
     if (openDrawer && isNarrowDrawerViewport()) {
       state.drawerOpen = true;
     }
@@ -3019,14 +3208,53 @@ export function renderAtlasHtml(dataset) {
     render();
   }
 
+  function selectNextDraft() {
+    const drafts = DATA.nodes.filter((n) => n.type !== 'architecture' && n.status !== 'verified');
+    if (drafts.length === 0) return;
+    const idx = drafts.findIndex((n) => n.id === state.selectedId);
+    const next = drafts[(idx + 1) % drafts.length];
+    if (next) selectNode(next.id, true, true);
+  }
+
+  function renderOnboardingEmptyState() {
+    const prompt = t('onboardingPrompt');
+    return (
+      '<div class="onboarding-card">' +
+        '<h2>' + esc(t('onboardingTitle')) + '</h2>' +
+        '<p>' + esc(t('onboardingDesc')) + '</p>' +
+        '<div class="onboarding-prompt">' + esc(prompt) + '</div>' +
+        '<div class="onboarding-actions">' +
+          '<button class="live-btn" id="copyMapPromptBtn">' + esc(t('copyMapPromptBtn')) + '</button>' +
+          '<span class="study-note">' + esc(t('shortcutsHint')) + '</span>' +
+        '</div>' +
+      '</div>'
+    );
+  }
+
   function render() {
     stopTrace();
     renderChrome();
     const stage = document.getElementById('stage');
 
     if (state.tab === 'graph') {
-      const visible = DATA.nodes.filter((n) => n.type !== 'architecture' && matchesFilter(n));
-      if (visible.length === 0) {
+      const allMapNodes = DATA.nodes.filter((n) => n.type !== 'architecture');
+      const visible = allMapNodes.filter((n) => matchesFilter(n));
+      if (allMapNodes.length === 0) {
+        stage.className = 'stage scroll-stage';
+        stage.innerHTML = renderOnboardingEmptyState();
+        const copyMapBtn = document.getElementById('copyMapPromptBtn');
+        if (copyMapBtn) {
+          copyMapBtn.addEventListener('click', async () => {
+            try {
+              await navigator.clipboard.writeText(t('onboardingPrompt'));
+              copyMapBtn.textContent = t('copiedBtn');
+              setTimeout(() => { copyMapBtn.textContent = t('copyMapPromptBtn'); }, 1400);
+            } catch {
+              copyMapBtn.textContent = t('errorBtn');
+            }
+          });
+        }
+      } else if (visible.length === 0) {
         stage.className = 'stage scroll-stage';
         stage.innerHTML = '<div class="empty-state">' + esc(t('emptyNodes')) + '</div>';
       } else if (effectiveMapLayout() === 'lanes') {
@@ -3138,6 +3366,15 @@ export function renderAtlasHtml(dataset) {
       render();
     }, 80);
   });
+  searchInput.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      const firstMatch = DATA.nodes.find((n) => n.type !== 'architecture' && matchesFilter(n));
+      if (firstMatch) {
+        e.preventDefault();
+        selectNode(firstMatch.id, true, true);
+      }
+    }
+  });
 
   document.getElementById('mobileSearchBtn').addEventListener('click', () => {
     const open = topbar.classList.toggle('search-open');
@@ -3152,18 +3389,62 @@ export function renderAtlasHtml(dataset) {
 
   document.getElementById('themeBtn').addEventListener('click', () => {
     const html = document.documentElement;
-    html.setAttribute('data-theme', html.getAttribute('data-theme') === 'dark' ? 'light' : 'dark');
+    const nextTheme = html.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+    html.setAttribute('data-theme', nextTheme);
+    try { localStorage.setItem('vibedebt-theme', nextTheme); } catch {}
   });
 
+  // Draggable Inspector Splitter
+  const splitter = document.getElementById('splitter');
+  const workspaceEl = document.getElementById('workspace');
+  if (splitter && workspaceEl) {
+    let draggingSplit = false;
+    splitter.addEventListener('pointerdown', (e) => {
+      if (isNarrowDrawerViewport()) return;
+      draggingSplit = true;
+      workspaceEl.classList.add('resizing');
+      splitter.setPointerCapture(e.pointerId);
+    });
+    splitter.addEventListener('pointermove', (e) => {
+      if (!draggingSplit) return;
+      const w = Math.max(320, Math.min(760, Math.round(window.innerWidth - e.clientX)));
+      document.documentElement.style.setProperty('--inspector-w', w + 'px');
+      try { localStorage.setItem('vibedebt-inspector-w', String(w)); } catch {}
+    });
+    const endSplit = () => {
+      if (!draggingSplit) return;
+      draggingSplit = false;
+      workspaceEl.classList.remove('resizing');
+    };
+    splitter.addEventListener('pointerup', endSplit);
+    splitter.addEventListener('pointercancel', endSplit);
+    splitter.addEventListener('dblclick', () => {
+      document.documentElement.style.setProperty('--inspector-w', '440px');
+      try { localStorage.removeItem('vibedebt-inspector-w'); } catch {}
+    });
+  }
+
+  function isEditableElement(el) {
+    if (!el) return false;
+    const tag = (el.tagName || '').toUpperCase();
+    return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || el.isContentEditable;
+  }
+
   document.addEventListener('keydown', (e) => {
-    if ((e.key === '/' || ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k')) && document.activeElement !== searchInput) {
+    const editing = isEditableElement(document.activeElement);
+    if (((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') || (e.key === '/' && !editing)) {
       e.preventDefault();
       topbar.classList.add('search-open');
       searchInput.focus();
-    } else if (e.key === 'Escape') {
+      return;
+    }
+    if (e.key === 'Escape') {
       if (traceActive) {
         stopTrace();
         updateGraphHighlight();
+      } else if (state.studyOpen && !editing) {
+        state.studyOpen = false;
+        renderInspector();
       } else if (state.drawerOpen && isNarrowDrawerViewport()) {
         state.drawerOpen = false;
         renderInspector();
@@ -3175,8 +3456,65 @@ export function renderAtlasHtml(dataset) {
         searchInput.blur();
         render();
       }
+      return;
+    }
+    if (editing || e.metaKey || e.ctrlKey || e.altKey) return;
+    const k = e.key.toLowerCase();
+    if (k === 's') {
+      e.preventDefault();
+      state.studyOpen = !state.studyOpen;
+      renderInspector();
+    } else if (k === 'n') {
+      e.preventDefault();
+      selectNextDraft();
+    } else if (k === 't' && state.tab === 'graph' && effectiveMapLayout() === 'svg') {
+      e.preventDefault();
+      runFlowTrace();
     }
   });
+
+  window.addEventListener('hashchange', () => {
+    const hashId = readHashNodeId();
+    if (hashId && hashId !== state.selectedId) {
+      selectNode(hashId, true, true, false);
+    }
+  });
+
+  // Real-time SSE auto-sync when running under live server (vibedebt / vibedebt serve)
+  if (DATA.liveApi && typeof EventSource !== 'undefined') {
+    try {
+      const es = new EventSource('/api/events');
+      let syncPulseTimer = null;
+      es.addEventListener('update', async () => {
+        try {
+          const res = await fetch('/api/dataset', { cache: 'no-store' });
+          if (!res.ok) return;
+          const nextData = await res.json();
+          const prevSelected = state.selectedId;
+          applyDataset(nextData);
+          if (!nodeById.has(prevSelected)) {
+            state.selectedId =
+              (DATA.nodes.find((n) => n.type === 'flow') ||
+               DATA.nodes.find((n) => n.type === 'module') ||
+               archNode ||
+               DATA.nodes[0] || {}).id || null;
+          }
+          render();
+          const pill = document.getElementById('livePill');
+          const pillText = document.getElementById('livePillText');
+          if (pill && pillText) {
+            pill.classList.add('synced');
+            pillText.textContent = t('liveSynced');
+            clearTimeout(syncPulseTimer);
+            syncPulseTimer = setTimeout(() => {
+              pill.classList.remove('synced');
+              pillText.textContent = t('liveBadge');
+            }, 1600);
+          }
+        } catch {}
+      });
+    } catch {}
+  }
 
   let resizeTimer = null;
   window.addEventListener('resize', () => {

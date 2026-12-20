@@ -20,22 +20,20 @@ git clone https://github.com/SeungJin051/vibedebt.git ~/.gemini/config/plugins/v
 
 ---
 
-## 2. Claude Code / Cursor / Codex (Global, Zero-Footprint)
+## 2. One-Command Setup for Claude Code / Cursor / Codex / Antigravity
 
-Clone `vibedebt` once to a stable global path:
+Clone `vibedebt` once to a stable global path and run `setup`:
 
 ```bash
 git clone https://github.com/SeungJin051/vibedebt.git ~/.vibedebt/plugin
+node ~/.vibedebt/plugin/bin/vibedebt.mjs setup
 ```
 
-Then symlink or copy `skills/vibedebt-*` into your agent's global skills folder:
+`vibedebt setup` automatically detects `~/.gemini`, `~/.claude`, `~/.codex`, and `~/.cursor` on your machine and symlinks the plugin/skills without touching any team repository. You can also target specific agents explicitly:
 
-| Agent | Global Skills Directory |
-|---|---|
-| **Antigravity (`agy`)** | `~/.gemini/config/plugins/vibedebt` (full plugin) |
-| **Claude Code** | `~/.claude/skills/` |
-| **Codex** | `~/.codex/skills/` |
-| **Cursor** | `~/.cursor/skills/` |
+```bash
+node ~/.vibedebt/plugin/bin/vibedebt.mjs setup --agents claude,cursor
+```
 
 *(Optional)* Expose the `vibedebt` command globally on your PATH:
 

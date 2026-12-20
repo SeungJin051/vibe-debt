@@ -59,59 +59,73 @@ AI 코딩 에이전트 덕분에 기능 구현 속도는 빨라졌지만, 네 �
 
 ---
 
-## 빠른 시작
+## 빠른 시작 (딱 3줄)
 
 **Node.js 22+**만 있으면 됩니다 (`npm install` 불필요, 외부 패키지 의존성 0개).
 
-### 1. 플러그인 설치
-
 ```bash
-# Antigravity (agy) — 네이티브 플러그인 (스킬 + 룰 + SessionStart 훅)
-agy plugin install https://github.com/SeungJin051/vibedebt
+# 1. 한 번만 설치 & 내 PC의 AI 에이전트(Antigravity / Claude / Codex / Cursor) 자동 연결
+git clone https://github.com/SeungJin051/vibedebt.git ~/.vibedebt/plugin
+node ~/.vibedebt/plugin/bin/vibedebt.mjs setup
+npm link --prefix ~/.local ~/.vibedebt/plugin   # `vibedebt` 전역 명령어 등록 (선택)
+
+# 2. 아무 팀 레포 안에서 `vibedebt` 한 줄 (자동 외부 초기화 + 브라우저 오픈 + 실시간 자동 동기화)
+cd /path/to/your-repo
+vibedebt
+
+# 3. 쓰는 AI 코딩 에이전트에게 평소처럼 말하기
+#    "이 기능 실행 흐름 vibedebt 아틀라스에 정리해줘"
+#    "미확인 초안 하나 꺼내서 2분만 설명해줘"
 ```
 
-**Claude Code**, **Cursor**, **Codex**, **Private Git 동기화**, **Obsidian Vault(선택)** 설정은 [INSTALL.md](./INSTALL.md)를 참고하세요.
+*(Antigravity 사용자는 `agy plugin install https://github.com/SeungJin051/vibedebt` 한 줄로 바로 설치됩니다. Private Git 동기화 및 선택적 Obsidian Vault 연동은 [INSTALL.md](./INSTALL.md)를 참고하세요.)*
 
-### 2. 내장 MCP Gateway 데모 2초 만에 실행하기
+### 내장 MCP Gateway 데모 2초 만에 보기
 
 ```bash
 npm run demo
 # examples/mcp-gateway-demo/repos/demo-mcp-gateway/atlas.html 생성
 ```
 
-생성된 `examples/mcp-gateway-demo/repos/demo-mcp-gateway/atlas.html`을 브라우저로 열면 5레인 무채색 온톨로지 그래프(팬/줌/드래그/▶ 추적), **인프라 · DB** 탭(Nginx/EKS `ap-northeast-2`, PostgreSQL 4테이블 SVG ERD, GitHub Actions CI/CD 트랙), Draft/Verified 이해 진행률, 레거시 가드레일을 바로 탐색할 수 있습니다.
+생성된 `atlas.html`을 열면 5레인 무채색 온톨로지 그래프(팬/줌/드래그/`▶ 추적`), 드래그로 너비 조절 가능한 Inspector, 키보드 단축키(`/` 검색 · `S` 학습 · `N` 다음 초안 · `T` 추적), **인프라 · DB** 탭(Nginx/EKS `ap-northeast-2`, PostgreSQL 4테이블 SVG ERD, GitHub Actions CI/CD 트랙), 레거시 가드레일을 바로 탐색할 수 있습니다.
 
-### 3. 일상 워크플로우 (퀴즈 없음 · 작업 흐름 방해 없음)
+### 일상 사용법 (퀴즈 없음 · 특정 AI 종속 없음)
 
-| 시점 | 실행 / 요청 | 동작 |
-|---|---|---|
-| **세션 시작** | *(`SessionStart` 훅 자동 실행)* | 개인 `## Guardrails` + 미확인 초안(`draft`) 및 변경(`stale`) 개수 주입 |
-| **티켓 착수 전** | *"MCP gateway vibedebt 맵 불러와줘"* (`vibedebt-recall`) | 기존 실행 흐름, FE-BE 계약, 레거시 함정을 먼저 로드 |
-| **구현 직후** | *"tools/call 전체 흐름 매핑해줘"* (`vibedebt-map`) | 읽기 전용으로 코드 추적 → 외부 마크다운(`status: draft`) 기록 → `atlas.html` 컴파일 |
-| **인프라 · DB 스캔** | *"Nginx, DB 테이블 관계, 리전, CI/CD 매핑해줘"* (`vibedebt-infra`) | 레포 내 설정·스키마·워크플로우 파일을 `infra` / `schema` / `pipeline` 노드로 컴파일 |
-| **2분 이해 부채 학습** | *"미확인 초안 하나 꺼내서 가르쳐 줘"* (`vibedebt-study`) 또는 `atlas.html`의 **`학습`** 클릭 | **특정 AI 종속 없이** (프롬프트 1클릭 복사 또는 자동 감지된 `claude`/`codex`/`gemini`/커스텀 CLI) 트리거→설계 이유→코드 줄→장애 포인트 브리핑 후 1줄 메모 저장 & `verified` 완료 |
-| **PR 리뷰 30초** | `vibedebt verify tools-call-flow` (또는 `vibedebt serve` 원클릭) | 확인한 노드를 본문 1바이트도 건드리지 않고 `verified`로 전환 |
-| **코드 수정 후** | *"vibedebt 아틀라스 동기화해줘"* (`vibedebt-sync`) | `git diff -w` 기반으로 드리프트된 노드만 갱신 (바뀐 노드는 다시 `draft`로 열림) |
+스킬 이름 5개나 CLI 명령어 12개를 외울 필요가 없습니다.
+
+- **AI 채팅창에서** (Antigravity, Claude Code, Cursor, Codex, Gemini): 자연어로 *"이 흐름 아틀라스에 매핑해줘"*, *"인프라랑 DB 테이블 구조 스캔해줘"*, *"아틀라스 동기화해줘"*, *"미확인 초안 설명해줘"*라고 말하면 됩니다.
+- **브라우저에서** (`vibedebt`): **실시간 SSE 자동 동기화(`● 라이브`)**로 켜두면 AI가 노트를 쓸 때마다 지도가 자동 갱신됩니다. **`S`** 키로 학습 패널을 열고(프롬프트 1클릭 복사 또는 로컬 `claude`/`codex`/`gemini`/커스텀 CLI 호출), 1줄 메모 저장 & **`✓ 확인 완료`** 후 **`N`** 키로 다음 초안으로 넘어가세요.
 
 ---
 
 ## CLI 레퍼런스
 
-모든 결정적 동작은 단일 무의존성 CLI(`bin/vibedebt.mjs`)로 실행됩니다.
+일상에서 쓰는 명령어 (`vibedebt --help`):
 
 ```bash
-node ./bin/vibedebt.mjs init --repo /path/to/repo [--atlas ~/my-atlas] [--lang ko] [--editor vscode|cursor] [--tutor auto|claude|codex|gemini|custom]
-node ./bin/vibedebt.mjs scan --repo /path/to/repo                    # 스택·인프라·핫스팟 초고속 사전 스캔
-node ./bin/vibedebt.mjs status --repo /path/to/repo
-node ./bin/vibedebt.mjs stale --repo /path/to/repo                   # 공백 무시 diff(-w) + file:line 드리프트 검사
-node ./bin/vibedebt.mjs study [<slug>] [--run] [--tutor auto|...]    # 원하는 AI CLI로 2분 아키텍처 브리핑 생성/실행
-node ./bin/vibedebt.mjs takeaway <slug> "<내 1줄 요약>" --verify      # 내 메모 저장 + verified 원자적 전환
-node ./bin/vibedebt.mjs verify <slug-or-title> [--all] [--unverify]
-node ./bin/vibedebt.mjs guardrail <slug> "legacyFetch 사용 금지"      # 자동 블록 손상 없이 가드레일 1줄 추가
-node ./bin/vibedebt.mjs recall --repo /path/to/repo --query "mcp"
-node ./bin/vibedebt.mjs build --repo /path/to/repo [--lang ko] [--editor vscode]
-node ./bin/vibedebt.mjs serve --repo /path/to/repo [--port 4173]     # 라이브 서버: 원클릭 Verify, 학습 브리지, 인라인 가드레일
+vibedebt                     # 자동 외부 초기화 + 라이브 서버 + 브라우저 오픈 + 실시간 SSE 동기화
+vibedebt setup               # 설치된 Antigravity / Claude / Codex / Cursor에 스킬 자동 연결
+vibedebt study [<slug>]      # 2분 학습 브리핑 프롬프트 생성 (또는 --run으로 로컬 AI CLI 직접 실행)
+vibedebt status              # 미확인 초안 개수 + git 기반 변경/라인 밀림 검사
+vibedebt verify <slug>       # 본문을 건드리지 않고 확인 완료(verified)로 전환
 ```
+
+<details>
+<summary>에이전트 · 내부 배관 명령어 전체 보기 (<code>vibedebt help --all</code>)</summary>
+
+```bash
+vibedebt init [--repo <dir>] [--atlas ~/my-atlas] [--lang ko] [--editor vscode|cursor] [--tutor auto|claude|codex|gemini|custom]
+vibedebt scan [--repo <dir>]                                          # 스택·인프라·핫스팟 초고속 사전 스캔 (<200ms)
+vibedebt stale [--repo <dir>]                                         # 공백 무시 diff(-w) + file:line 드리프트 검사
+vibedebt sync-note --type <...> --title <...> --source-files <...>    # 결정적 노트 쓰기 (에이전트 스킬이 호출)
+vibedebt takeaway <slug> "<내 1줄 요약>" --verify                     # 내 메모 저장 + verified 원자적 전환
+vibedebt guardrail <slug> "legacyFetch 사용 금지"                     # 자동 블록 손상 없이 가드레일 1줄 추가
+vibedebt recall --repo <dir> --query "mcp"
+vibedebt build [--repo <dir>] [--lang ko] [--editor vscode]           # 오프라인 단일 atlas.html 컴파일
+vibedebt serve [--repo <dir>] [--port 4173] [--tutor-cmd "<cmd>"]     # 브라우저 오픈 없이 라이브 서버만 실행
+```
+
+</details>
 
 ## 테스트 실행
 
