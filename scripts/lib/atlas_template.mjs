@@ -777,8 +777,8 @@ export function renderAtlasHtml(dataset) {
 
   /* Drawer & Inspector */
   .drawer-backdrop { display: none; position: fixed; inset: 0; background: var(--backdrop); z-index: 30; }
-  .inspector { border-left: 1px solid var(--line); background: var(--bg); overflow-y: auto; padding: 22px 26px 40px; min-width: 0; }
-  .inspector-inner { animation: panel-enter 0.18s cubic-bezier(0.22, 1, 0.36, 1); }
+  .inspector { background: var(--bg); overflow-y: auto; padding: 22px 26px 40px; min-width: 0; }
+  .inspector-inner { animation: panel-enter 0.18s cubic-bezier(0.22, 1, 0.36, 1); min-width: 0; }
 
   .inspector-mobile-bar {
     display: none;
@@ -793,12 +793,26 @@ export function renderAtlasHtml(dataset) {
   }
   .back-btn { background: transparent; border: none; color: var(--ink); font-family: var(--font-mono); font-size: 12.5px; cursor: pointer; padding: 4px 2px; display: inline-flex; align-items: center; gap: 6px; }
 
-  .inspector-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; padding-bottom: 16px; border-bottom: 1px solid var(--line); }
-  .inspector-actions { display: flex; gap: 6px; flex-shrink: 0; }
-  .eyebrow { font-family: var(--font-mono); font-size: 12px; color: var(--ink-3); letter-spacing: 0.03em; text-transform: uppercase; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+  .inspector-top {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 12px;
+    padding-bottom: 16px;
+    border-bottom: 1px solid var(--line);
+    min-width: 0;
+  }
+  .inspector-top > div:first-child { min-width: 0; }
+  .inspector-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+  }
+  .eyebrow { font-family: var(--font-mono); font-size: 11.5px; color: var(--ink-3); letter-spacing: 0.03em; text-transform: uppercase; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
   .eyebrow-stale { color: var(--stale); }
-  .inspector h1 { margin: 6px 0 4px; font-size: 18.5px; font-weight: 600; line-height: 1.3; letter-spacing: -0.025em; color: var(--ink); word-break: break-word; }
-  .inspector-path { font-family: var(--font-mono); font-size: 12px; color: var(--ink-3); word-break: break-all; }
+  .inspector h1 { margin: 6px 0 4px; font-size: 18.5px; font-weight: 600; line-height: 1.32; letter-spacing: -0.025em; color: var(--ink); overflow-wrap: break-word; word-break: normal; }
+  .inspector-path { font-family: var(--font-mono); font-size: 12px; color: var(--ink-3); overflow-wrap: anywhere; }
 
   .ghost-btn {
     background: transparent;
@@ -869,9 +883,9 @@ export function renderAtlasHtml(dataset) {
   }
   .live-btn:hover { opacity: 0.86; }
   .live-btn:disabled { opacity: 0.45; cursor: wait; }
-  .guardrail-form { display: flex; gap: 6px; margin-top: 10px; }
+  .guardrail-form { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
   .guardrail-input {
-    flex: 1;
+    flex: 1 1 180px;
     min-width: 0;
     height: 30px;
     padding: 0 10px;
@@ -971,6 +985,7 @@ export function renderAtlasHtml(dataset) {
       max-width: 100vw;
       z-index: 40;
       padding: 0 0 40px;
+      border-left: 1px solid var(--line);
       transform: translateX(100%);
       transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
       box-shadow: -12px 0 36px rgba(0, 0, 0, 0.45);
@@ -978,6 +993,7 @@ export function renderAtlasHtml(dataset) {
     .inspector.open { transform: translateX(0); }
     .drawer-backdrop.open { display: block; }
     .inspector-mobile-bar { display: flex; }
+    #copyBtn { display: none; }
     .inspector-inner { padding: 18px 20px 24px; }
     .legend-text { display: none; }
   }
