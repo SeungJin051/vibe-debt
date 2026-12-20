@@ -99,12 +99,15 @@ Open `examples/mcp-gateway-demo/repos/demo-mcp-gateway/atlas.html` in any browse
 All deterministic operations live behind one zero-dependency CLI (`bin/vibedebt.mjs`):
 
 ```bash
-node ./bin/vibedebt.mjs init --repo /path/to/repo [--atlas ~/my-atlas] [--lang en|ko]
+node ./bin/vibedebt.mjs init --repo /path/to/repo [--atlas ~/my-atlas] [--lang en|ko] [--editor vscode|cursor]
+node ./bin/vibedebt.mjs scan --repo /path/to/repo                    # Fast stack/infra/hotspot radar (<200ms)
 node ./bin/vibedebt.mjs status --repo /path/to/repo
-node ./bin/vibedebt.mjs stale --repo /path/to/repo
+node ./bin/vibedebt.mjs stale --repo /path/to/repo                   # Whitespace-safe diff + file:line anchor check
 node ./bin/vibedebt.mjs verify <slug-or-title> [--all] [--unverify]
+node ./bin/vibedebt.mjs guardrail <slug> "Never call legacyFetch()"  # Append guardrail without touching auto-block
 node ./bin/vibedebt.mjs recall --repo /path/to/repo --query "mcp"
-node ./bin/vibedebt.mjs build --repo /path/to/repo [--lang en|ko]
+node ./bin/vibedebt.mjs build --repo /path/to/repo [--lang en|ko] [--editor vscode]
+node ./bin/vibedebt.mjs serve --repo /path/to/repo [--port 4173]     # Live UI: 1-click Verify & inline Guardrails
 ```
 
 ## Run Tests
@@ -113,7 +116,7 @@ node ./bin/vibedebt.mjs build --repo /path/to/repo [--lang en|ko]
 npm test
 ```
 
-Verifies frontmatter round-tripping, zero-footprint guards, source-file proof checks, human-note preservation, draft/verified transitions, git staleness detection, single-file HTML compilation, and `SessionStart` protojson hook contracts.
+Verifies frontmatter round-tripping, dynamic ERD/pipeline table parsing, zero-footprint guards, source-file proof checks, human-note preservation, draft/verified transitions, whitespace-safe git staleness & line-anchor drift checks, active-file guardrail ranking, fast repo scanning, live `vibedebt serve` HTTP endpoints, single-file HTML compilation, and `SessionStart` protojson hook contracts.
 
 ## License
 

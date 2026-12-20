@@ -12,6 +12,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { extractGuardrails, extractTitle, parseFrontmatter } from './lib/frontmatter.mjs';
+import { getRecentlyCommittedFiles, getWorkingTreeChangedFiles } from './lib/git.mjs';
 import { checkStale } from './check_stale.mjs';
 import { resolveRepoContext } from './config.mjs';
 
@@ -57,7 +58,10 @@ export function buildSessionInjection(payload = {}, overrides = {}) {
     return {};
   }
 
-  const guardrails = [];
+  const activeFiles = new Set(getWorkingTreeChangedFiles(ctx.repoRoot));
+  const recentFiles = new Set(getRecentlyCommittedFiles(ctx.repoRoot, 3));
+
+  const rankedGuardrails = [];
   const draftNotes = [];
   const preloadedNotes = [];
   let verifiedCount = 0;
@@ -69,6 +73,8 @@ export function buildSessionInjection(payload = {}, overrides = {}) {
     const slug = path.basename(notePath, '.md');
     const title = extractTitle(body, slug);
     const status = data.status === 'verified' ? 'verified' : 'draft';
+    const sourceFiles = Array.isArray(data.source_files) ? data.source_files : [];
+    const isArch = data.vibedebt_type === 'architecture' || slug === '00-Architecture';
 
     if (status === 'verified') {
       verifiedCount += 1;
@@ -76,13 +82,23 @@ export function buildSessionInjection(payload = {}, overrides = {}) {
       draftNotes.push({ slug, title });
     }
 
+    const hitsActive = sourceFiles.some((f) => activeFiles.has(f));
+    const hitsRecent = !hitsActive && sourceFiles.some((f) => recentFiles.has(f));
+    const priority = hitsActive ? 3 : isArch ? 2 : hitsRecent ? 1 : 0;
+
     const items = extractGuardrails(body);
     for (const item of items) {
-      if (guardrails.length < MAX_GUARDRAILS) {
-        guardrails.push({ source: title, rule: item });
-      }
+      rankedGuardrails.push({
+        source: title,
+        rule: item,
+        priority,
+        active: hitsActive,
+      });
     }
   }
+
+  rankedGuardrails.sort((a, b) => b.priority - a.priority);
+  const guardrails = rankedGuardrails.slice(0, MAX_GUARDRAILS);
 
   let staleSummary = null;
   try {
@@ -100,9 +116,9 @@ export function buildSessionInjection(payload = {}, overrides = {}) {
   ];
 
   if (guardrails.length > 0) {
-    lines.push('Active Personal Guardrails (do not violate or clone listed legacy anti-patterns):');
+    lines.push('Active Personal Guardrails (prioritized by currently touched files; do not violate or clone listed legacy anti-patterns):');
     for (const g of guardrails) {
-      lines.push(`- [${g.source}] ${g.rule}`);
+      lines.push(`- ${g.active ? '[active] ' : ''}[${g.source}] ${g.rule}`);
     }
   }
 

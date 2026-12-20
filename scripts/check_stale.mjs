@@ -8,7 +8,12 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { extractTitle, parseFrontmatter } from './lib/frontmatter.mjs';
+import {
+  extractFileLineAnchors,
+  extractTitle,
+  parseFrontmatter,
+  splitAutoBlock,
+} from './lib/frontmatter.mjs';
 import {
   getDiffFilesSince,
   getHeadShortSha,
@@ -43,6 +48,7 @@ export function checkStale({
   repoSlug = '',
   recentCommitWindow = 5,
   includeUnmapped = true,
+  ignoreWhitespace = true,
   ctx: providedCtx = null,
   preloadedNotes = null,
 } = {}) {
@@ -54,7 +60,7 @@ export function checkStale({
     });
 
   const headCommit = getHeadShortSha(ctx.repoRoot);
-  const workingTreeFiles = new Set(getWorkingTreeChangedFiles(ctx.repoRoot));
+  const workingTreeFiles = new Set(getWorkingTreeChangedFiles(ctx.repoRoot, { ignoreWhitespace }));
   const recentFiles = includeUnmapped
     ? new Set([
         ...workingTreeFiles,
@@ -72,6 +78,7 @@ export function checkStale({
 
   const diffCache = new Map();
   const existsCache = new Map();
+  const lineCountCache = new Map();
   const mappedFiles = new Set();
 
   const fileExists = (relFile) => {
@@ -79,6 +86,22 @@ export function checkStale({
       existsCache.set(relFile, fs.existsSync(path.join(ctx.repoRoot, relFile)));
     }
     return existsCache.get(relFile);
+  };
+
+  const getFileLineCount = (relFile) => {
+    if (!lineCountCache.has(relFile)) {
+      if (!fileExists(relFile)) {
+        lineCountCache.set(relFile, -1);
+      } else {
+        try {
+          const text = fs.readFileSync(path.join(ctx.repoRoot, relFile), 'utf8');
+          lineCountCache.set(relFile, text.split('\n').length);
+        } catch {
+          lineCountCache.set(relFile, -1);
+        }
+      }
+    }
+    return lineCountCache.get(relFile);
   };
 
   const staleNotes = [];
@@ -103,7 +126,7 @@ export function checkStale({
         if (isValidCommit(ctx.repoRoot, sourceCommit)) {
           diffCache.set(sourceCommit, {
             valid: true,
-            files: new Set(getDiffFilesSince(ctx.repoRoot, sourceCommit)),
+            files: new Set(getDiffFilesSince(ctx.repoRoot, sourceCommit, { ignoreWhitespace })),
           });
         } else {
           diffCache.set(sourceCommit, { valid: false, files: new Set() });
@@ -120,9 +143,21 @@ export function checkStale({
     const dirtyChanges = sourceFiles.filter((f) => workingTreeFiles.has(f));
     const changedFiles = [...new Set([...committedChanges, ...dirtyChanges])];
 
+    // Lightweight anchor check: verify inline `file:line` references are within actual line count
+    const autoParts = splitAutoBlock(body);
+    const anchors = extractFileLineAnchors(autoParts ? autoParts.auto : body);
+    const driftedAnchors = [];
+    for (const anchor of anchors) {
+      const maxLine = getFileLineCount(anchor.file);
+      if (maxLine > 0 && anchor.line > maxLine) {
+        driftedAnchors.push({ file: anchor.file, line: anchor.line, maxLine });
+      }
+    }
+
     const reasons = [];
     if (missingFiles.length > 0) reasons.push('deleted_source_files');
     if (changedFiles.length > 0) reasons.push('modified_source_files');
+    if (driftedAnchors.length > 0) reasons.push('drifted_line_anchors');
     if (commitUnknown && sourceFiles.length > 0) reasons.push('unknown_source_commit');
 
     const record = {
@@ -134,6 +169,7 @@ export function checkStale({
       sourceFiles,
       changedFiles,
       missingFiles,
+      driftedAnchors,
       reasons,
     };
 

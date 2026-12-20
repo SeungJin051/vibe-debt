@@ -99,12 +99,15 @@ npm run demo
 모든 결정적 동작은 단일 무의존성 CLI(`bin/vibedebt.mjs`)로 실행됩니다.
 
 ```bash
-node ./bin/vibedebt.mjs init --repo /path/to/repo [--atlas ~/my-atlas] [--lang ko]
+node ./bin/vibedebt.mjs init --repo /path/to/repo [--atlas ~/my-atlas] [--lang ko] [--editor vscode|cursor]
+node ./bin/vibedebt.mjs scan --repo /path/to/repo                    # 스택·인프라·핫스팟 초고속 사전 스캔
 node ./bin/vibedebt.mjs status --repo /path/to/repo
-node ./bin/vibedebt.mjs stale --repo /path/to/repo
+node ./bin/vibedebt.mjs stale --repo /path/to/repo                   # 공백 무시 diff(-w) + file:line 드리프트 검사
 node ./bin/vibedebt.mjs verify <slug-or-title> [--all] [--unverify]
+node ./bin/vibedebt.mjs guardrail <slug> "legacyFetch 사용 금지"      # 자동 블록 손상 없이 가드레일 1줄 추가
 node ./bin/vibedebt.mjs recall --repo /path/to/repo --query "mcp"
-node ./bin/vibedebt.mjs build --repo /path/to/repo [--lang ko]
+node ./bin/vibedebt.mjs build --repo /path/to/repo [--lang ko] [--editor vscode]
+node ./bin/vibedebt.mjs serve --repo /path/to/repo [--port 4173]     # 라이브 서버: 원클릭 Verify & 인라인 가드레일
 ```
 
 ## 테스트 실행
@@ -113,7 +116,7 @@ node ./bin/vibedebt.mjs build --repo /path/to/repo [--lang ko]
 npm test
 ```
 
-프론트매터 왕복 파싱, Zero-footprint 가드, 실존 파일 앵커 검증, 사람 메모 보존, Draft/Verified 상태 전이, Git staleness 감지, EN/KO 다국어 지원, 단일 파일 HTML 컴파일(내장 JS 구문 검증 포함), `SessionStart` protojson 훅 계약을 검증합니다.
+프론트매터 왕복 파싱, 동적 헤더 ERD/파이프라인 파싱, Zero-footprint 가드, 실존 파일 앵커 검증, 사람 메모 보존, Draft/Verified 상태 전이, 공백 무시 Git staleness 및 라인 앵커 검사, 작업 파일 기반 가드레일 우선순위 주입, 초고속 레포 스캔, 라이브 `vibedebt serve` API, EN/KO 다국어 지원, 단일 파일 HTML 컴파일(내장 JS 구문 검증 포함), `SessionStart` protojson 훅 계약을 검증합니다.
 
 ## 라이선스
 

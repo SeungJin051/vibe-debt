@@ -23,7 +23,13 @@ with zero bytes added to the team repository.
 
 ## What to Scan (Read-Only)
 
-Look for declarative files in the target repository:
+Start with the deterministic fast scanner to list all infra, schema, and pipeline files in <200ms:
+
+```bash
+node <plugin_root>/bin/vibedebt.mjs scan --repo <repo_root>
+```
+
+Inspect the returned `infraFiles`, `schemaFiles`, and `pipelineFiles`:
 - **Edge & Runtime (`--type infra`)**: `nginx*.conf`, `Caddyfile`, `traefik*.yml`, `Dockerfile*`, `docker-compose*.yml`, `k8s/**/*.yaml`, `helm/**`, `terraform/**/*.tf`, `serverless.yml`, `fly.toml`, `vercel.json`, `railway.json`
 - **Database Schema (`--type schema`)**: `prisma/schema.prisma`, `drizzle/**/*.ts`, `migrations/**/*.sql`, `alembic/**`, `db/schema.rb`, `typeorm`/`sqlalchemy`/`jpa` entity models
 - **CI/CD Pipelines (`--type pipeline`)**: `.github/workflows/*.yml`, `.gitlab-ci.yml`, `Jenkinsfile`, `.circleci/config.yml`, `cloudbuild.yaml`

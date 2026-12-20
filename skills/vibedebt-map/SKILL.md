@@ -38,8 +38,14 @@ If `configured` is `false`, initialize it (never inside `<repo_root>`):
 node <plugin_root>/bin/vibedebt.mjs init --repo <repo_root> [--lang en|ko]
 ```
 
-### 2. Trace the requested domain or feature (Read-Only)
-Starting from the real entry point (UI trigger, HTTP/RPC route, CLI command, event listener, or cron job):
+### 2. Run instant repo radar & trace the requested domain (Read-Only)
+Run the deterministic pre-scanner first so you immediately know the tech stack, entrypoints, infra/schema configs, and recent git hotspots in <200ms:
+
+```bash
+node <plugin_root>/bin/vibedebt.mjs scan --repo <repo_root>
+```
+
+Then, starting from the real entry point (UI trigger, HTTP/RPC route, CLI command, event listener, or cron job):
 - Trace the execution path end-to-end across layers (`FE` -> `Boundary` -> `BE` -> `External/DB`).
 - Identify exact `file:line` anchors for each step.
 - Extract domain/protocol terms (e.g., MCP `tools/call`, capability handshake, OAuth refresh) and map each term 1:1 to its exact implementing symbol/file.

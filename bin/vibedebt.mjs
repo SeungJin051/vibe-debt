@@ -8,9 +8,11 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { initRepoConfig, resolveRepoContext } from '../scripts/config.mjs';
 import { syncNote } from '../scripts/sync_note.mjs';
-import { verifyNote } from '../scripts/verify_note.mjs';
+import { addGuardrail, verifyNote } from '../scripts/verify_note.mjs';
 import { checkStale } from '../scripts/check_stale.mjs';
 import { buildAtlasHtml, loadAtlasDataset } from '../scripts/build_html.mjs';
+import { scanRepo } from '../scripts/scan_repo.mjs';
+import { startAtlasServer } from '../scripts/serve_atlas.mjs';
 
 function parseArgs(argv) {
   const args = { _: [] };
@@ -43,10 +45,11 @@ function readStdinSync() {
 }
 
 function printHelp() {
-  console.log(`vibedebt v0.3.0 — Zero-footprint codebase & infra atlas for AI coding agents
+  console.log(`vibedebt v0.4.0 — Zero-footprint codebase & infra atlas for AI coding agents
 
 Usage:
-  vibedebt init [--repo <dir>] [--atlas <dir>] [--slug <name>] [--lang <en|ko>]
+  vibedebt init [--repo <dir>] [--atlas <dir>] [--slug <name>] [--lang <en|ko>] [--editor <vscode|cursor>]
+  vibedebt scan [--repo <dir>] [--window <commits>]
   vibedebt status [--repo <dir>] [--atlas <dir>]
   vibedebt stale [--repo <dir>] [--atlas <dir>]
   vibedebt sync-note --type <architecture|flow|module|infra|schema|pipeline|concept> --title <title>
@@ -55,7 +58,9 @@ Usage:
                      [--tags <t1,t2>] [--status <draft|verified>] [--lang <en|ko>]
                      [--body-file <file>] [--no-html]
   vibedebt verify [<slug-or-title> | --all] [--unverify] [--include-concepts] [--no-html]
-  vibedebt build [--repo <dir>] [--atlas <dir>] [--repo-slug <slug>] [--lang <en|ko>] [--out <file>]
+  vibedebt guardrail <slug-or-title> <rule> [--no-html]
+  vibedebt build [--repo <dir>] [--atlas <dir>] [--repo-slug <slug>] [--lang <en|ko>] [--editor <scheme>] [--out <file>]
+  vibedebt serve [--repo <dir>] [--atlas <dir>] [--repo-slug <slug>] [--port <4173>] [--lang <en|ko>] [--editor <scheme>]
   vibedebt recall [--repo <dir>] [--query <keyword>]
 `);
 }
@@ -75,7 +80,14 @@ try {
       atlasDir: args.atlas || args.vault || '',
       slug: args.slug || '',
       language: args.lang || args.language || '',
+      editorScheme: args.editor || '',
       allowInsideRepo: Boolean(args['allow-inside-repo']),
+    });
+    console.log(JSON.stringify(res, null, 2));
+  } else if (cmd === 'scan') {
+    const res = scanRepo({
+      repoPath: args.repo || args._[1] || process.cwd(),
+      hotspotWindow: args.window ? Number(args.window) : 40,
     });
     console.log(JSON.stringify(res, null, 2));
   } else if (cmd === 'status' || cmd === 'stale') {
@@ -125,6 +137,7 @@ try {
         atlasDir: args.atlas || args.vault || '',
         repoSlug: syncRes.repoSlug,
         language: args.lang || args.language || '',
+        editorScheme: args.editor || '',
       });
     }
 
@@ -147,20 +160,63 @@ try {
         atlasDir: args.atlas || args.vault || '',
         repoSlug: verifyRes.repoSlug,
         language: args.lang || args.language || '',
+        editorScheme: args.editor || '',
       });
     }
 
     console.log(JSON.stringify({ ...verifyRes, atlasHtml: htmlRes?.outputPath || null }, null, 2));
+  } else if (cmd === 'guardrail') {
+    const target = args.target || args._[1] || '';
+    const rule = typeof args.rule === 'string' ? args.rule : args._.slice(2).join(' ');
+    const res = addGuardrail({
+      repoPath: args.repo || process.cwd(),
+      atlasDir: args.atlas || args.vault || '',
+      repoSlug: args['repo-slug'] || '',
+      target,
+      rule,
+    });
+
+    let htmlRes = null;
+    if (!args['no-html']) {
+      htmlRes = buildAtlasHtml({
+        repoPath: args.repo || process.cwd(),
+        atlasDir: args.atlas || args.vault || '',
+        repoSlug: res.repoSlug,
+        language: args.lang || args.language || '',
+        editorScheme: args.editor || '',
+      });
+    }
+
+    console.log(JSON.stringify({ ...res, atlasHtml: htmlRes?.outputPath || null }, null, 2));
   } else if (cmd === 'build') {
     const res = buildAtlasHtml({
       repoPath: args.repo || process.cwd(),
       atlasDir: args.atlas || args.vault || '',
       repoSlug: args['repo-slug'] || '',
       language: args.lang || args.language || '',
+      editorScheme: args.editor || '',
       outputPath: args.out || '',
       skipStale: Boolean(args['skip-stale']),
     });
     console.log(JSON.stringify(res, null, 2));
+  } else if (cmd === 'serve') {
+    const port = args.port ? Number(args.port) : 4173;
+    startAtlasServer({
+      port: Number.isFinite(port) ? port : 4173,
+      repoPath: args.repo || process.cwd(),
+      atlasDir: args.atlas || args.vault || '',
+      repoSlug: args['repo-slug'] || '',
+      language: args.lang || args.language || '',
+      editorScheme: args.editor || '',
+      skipStale: Boolean(args['skip-stale']),
+    })
+      .then(({ url }) => {
+        console.log(`vibedebt live Atlas listening at ${url} (Press Ctrl+C to stop)`);
+      })
+      .catch((err) => {
+        console.error(err.message);
+        process.exit(1);
+      });
   } else if (cmd === 'recall') {
     const ctx = resolveRepoContext(args.repo || process.cwd(), {
       atlasDir: args.atlas || args.vault || '',

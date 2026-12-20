@@ -760,6 +760,40 @@ export function renderAtlasHtml(dataset) {
 
   .inline-wikilink { color: var(--ink); text-decoration: underline; text-decoration-color: var(--line-strong); text-underline-offset: 3px; cursor: pointer; font-weight: 500; }
   .inline-wikilink:hover { text-decoration-color: var(--ink); }
+  .code-anchor { color: inherit; text-decoration: none; border-bottom: 1px dotted var(--line-strong); transition: border-color 0.12s ease; }
+  .code-anchor:hover { border-bottom-color: var(--ink); }
+  .file-link { color: inherit; text-decoration: none; }
+  .file-link:hover { color: var(--ink); text-decoration: underline; text-underline-offset: 3px; }
+  .live-btn {
+    background: var(--ink);
+    color: var(--bg);
+    border: 1px solid var(--ink);
+    border-radius: 5px;
+    padding: 5px 11px;
+    font-family: var(--font-mono);
+    font-size: 12px;
+    font-weight: 500;
+    cursor: pointer;
+    flex-shrink: 0;
+    transition: opacity 0.14s ease;
+  }
+  .live-btn:hover { opacity: 0.86; }
+  .live-btn:disabled { opacity: 0.45; cursor: wait; }
+  .guardrail-form { display: flex; gap: 6px; margin-top: 10px; }
+  .guardrail-input {
+    flex: 1;
+    min-width: 0;
+    height: 30px;
+    padding: 0 10px;
+    background: var(--bg);
+    border: 1px solid var(--line);
+    border-radius: 5px;
+    color: var(--ink);
+    font-family: var(--font-sans);
+    font-size: 12.5px;
+    outline: none;
+  }
+  .guardrail-input:focus { border-color: var(--line-strong); }
   .human-notes { padding-top: 12px; border-top: 1px solid var(--line); }
   .file-list { list-style: none; padding: 0; margin: 0; border-top: 1px solid var(--line); }
   .file-item { font-family: var(--font-mono); font-size: 12px; color: var(--ink-2); padding: 7px 0; border-bottom: 1px solid var(--line); display: flex; justify-content: space-between; gap: 8px; word-break: break-all; }
@@ -876,20 +910,29 @@ export function renderAtlasHtml(dataset) {
 <script id="atlas-data" type="application/json">${safeJson}</script>
 <script>
 (() => {
-  const DATA = JSON.parse(document.getElementById('atlas-data').textContent);
-  const nodeById = new Map(DATA.nodes.map((n) => [n.id, n]));
-  const archNode = DATA.nodes.find((n) => n.type === 'architecture') || null;
-  const keyLookup = new Map();
-  const rawEdgeSet = new Set(DATA.edges.map((e) => e.source + '->' + e.target));
-  const hasInfraNodes = DATA.nodes.some(
-    (n) => n.type === 'infra' || n.type === 'schema' || n.type === 'pipeline'
-  );
+  let DATA = JSON.parse(document.getElementById('atlas-data').textContent);
+  let nodeById = new Map();
+  let archNode = null;
+  let keyLookup = new Map();
+  let rawEdgeSet = new Set();
+  let hasInfraNodes = false;
 
-  for (const n of DATA.nodes) {
-    keyLookup.set(n.slug.toLowerCase(), n.id);
-    keyLookup.set(n.title.toLowerCase(), n.id);
-    keyLookup.set(n.relPath.replace(/\\.md$/i, '').toLowerCase(), n.id);
+  function applyDataset(nextData) {
+    DATA = nextData;
+    nodeById = new Map(DATA.nodes.map((n) => [n.id, n]));
+    archNode = DATA.nodes.find((n) => n.type === 'architecture') || null;
+    keyLookup = new Map();
+    rawEdgeSet = new Set(DATA.edges.map((e) => e.source + '->' + e.target));
+    hasInfraNodes = DATA.nodes.some(
+      (n) => n.type === 'infra' || n.type === 'schema' || n.type === 'pipeline'
+    );
+    for (const n of DATA.nodes) {
+      keyLookup.set(n.slug.toLowerCase(), n.id);
+      keyLookup.set(n.title.toLowerCase(), n.id);
+      keyLookup.set(n.relPath.replace(/\\.md$/i, '').toLowerCase(), n.id);
+    }
   }
+  applyDataset(DATA);
 
   const I18N = {
     en: {
@@ -948,7 +991,15 @@ export function renderAtlasHtml(dataset) {
       titleVerified: 'Verified',
       titleDraft: 'Draft (unverified)',
       titleStale: 'Stale',
-      verifyHint: 'Unverified draft — run once understood:',
+      verifyHint: 'Unverified draft — run once understood (or use vibedebt serve for 1-click):',
+      verifyLiveHint: 'Unverified draft — mark owned once understood:',
+      verifyNowBtn: '✓ Verify',
+      unverifyBtn: '↺ Draft',
+      savingBtn: 'Saving…',
+      guardrailPlaceholder: 'Add a guardrail rule (injected on SessionStart)...',
+      addGuardrailBtn: '+ Rule',
+      anchorDrifted: 'line drifted',
+      openInIde: 'Open in editor',
       copyBtn: 'Copy',
       copyMdBtn: 'Copy MD',
       copiedBtn: 'Copied',
@@ -1028,7 +1079,15 @@ export function renderAtlasHtml(dataset) {
       titleVerified: '확인됨',
       titleDraft: '초안 (미확인)',
       titleStale: '변경됨',
-      verifyHint: '미확인 초안 — 이해 후 아래 명령으로 완료 처리:',
+      verifyHint: '미확인 초안 — 이해 후 실행 (vibedebt serve에서는 원클릭 지원):',
+      verifyLiveHint: '미확인 초안 — 이해 완료 시 바로 확인 처리:',
+      verifyNowBtn: '✓ 확인 완료',
+      unverifyBtn: '↺ 초안으로',
+      savingBtn: '저장 중…',
+      guardrailPlaceholder: '가드레일 규칙 1줄 추가 (다음 세션 자동 주입)...',
+      addGuardrailBtn: '+ 추가',
+      anchorDrifted: '라인 밀림',
+      openInIde: '에디터에서 열기',
       copyBtn: '복사',
       copyMdBtn: 'MD 복사',
       copiedBtn: '복사됨',
@@ -1208,10 +1267,66 @@ export function renderAtlasHtml(dataset) {
     return out;
   }
 
+  function posStorageKey() {
+    return 'vibedebt-pos:' + (DATA.repoSlug || 'default');
+  }
+
+  function loadSavedPositions() {
+    try {
+      const raw = localStorage.getItem(posStorageKey());
+      if (!raw) return;
+      const obj = JSON.parse(raw);
+      if (obj && typeof obj === 'object') {
+        for (const [id, p] of Object.entries(obj)) {
+          if (p && typeof p.x === 'number' && typeof p.y === 'number') {
+            nodePos.set(id, { x: p.x, y: p.y });
+          }
+        }
+      }
+    } catch {}
+  }
+
+  function savePositions() {
+    try {
+      const obj = {};
+      nodePos.forEach((p, id) => {
+        obj[id] = { x: Math.round(p.x), y: Math.round(p.y) };
+      });
+      localStorage.setItem(posStorageKey(), JSON.stringify(obj));
+    } catch {}
+  }
+
+  function clearSavedPositions() {
+    try { localStorage.removeItem(posStorageKey()); } catch {}
+  }
+
+  loadSavedPositions();
+
   function computeLayout(visible) {
     const laneCount = hasInfraNodes ? 5 : 4;
     const lanes = Array.from({ length: laneCount }, () => []);
     for (const n of visible) lanes[laneIndex(n)].push(n);
+
+    // 1-pass barycenter ordering across lanes to minimize edge crossings
+    const rowRank = new Map();
+    lanes[0].forEach((node, idx) => rowRank.set(node.id, idx));
+    for (let col = 1; col < laneCount; col += 1) {
+      const scored = lanes[col].map((node, origIdx) => {
+        const neighbors = [...(node.incomingIds || []), ...(node.outgoingIds || [])];
+        let sum = 0;
+        let count = 0;
+        for (const nb of neighbors) {
+          if (rowRank.has(nb)) {
+            sum += rowRank.get(nb);
+            count += 1;
+          }
+        }
+        return { node, score: count > 0 ? sum / count : origIdx + 100, origIdx };
+      });
+      scored.sort((a, b) => a.score - b.score || a.origIdx - b.origIdx);
+      lanes[col] = scored.map((s) => s.node);
+      lanes[col].forEach((node, idx) => rowRank.set(node.id, idx));
+    }
 
     lanes.forEach((laneNodes, col) => {
       laneNodes.forEach((node, row) => {
@@ -1233,6 +1348,7 @@ export function renderAtlasHtml(dataset) {
 
   function resetLayoutPositions(visible) {
     nodePos.clear();
+    clearSavedPositions();
     return computeLayout(visible);
   }
 
@@ -1472,9 +1588,27 @@ export function renderAtlasHtml(dataset) {
     traceRaf = requestAnimationFrame(tick);
   }
 
+  function editorHref(relFile, line) {
+    if (!DATA.repoRoot) return '';
+    const scheme = DATA.editorScheme || 'vscode';
+    const root = String(DATA.repoRoot).replace(/\\\\/g, '/').replace(/\\/+$/, '');
+    const rel = String(relFile).replace(/^\\/+/, '');
+    const suffix = line ? ':' + line : '';
+    return scheme + '://file/' + encodeURI(root + '/' + rel) + suffix;
+  }
+
   function formatInline(text) {
     let out = esc(text);
-    out = out.replace(/\\\`([^\\\`]+)\\\`/g, '<code>$1</code>');
+    out = out.replace(/\\\`([^\\\`]+)\\\`/g, (_, code) => {
+      const m = code.match(/^([A-Za-z0-9._-]+(?:\\/[A-Za-z0-9._-]+)+\\.[A-Za-z0-9]{1,10})(?::(\\d+))?$/);
+      if (m && DATA.repoRoot) {
+        const href = editorHref(m[1], m[2] || '');
+        if (href) {
+          return '<a class="code-anchor" href="' + esc(href) + '" title="' + esc(t('openInIde')) + '"><code>' + code + '</code></a>';
+        }
+      }
+      return '<code>' + code + '</code>';
+    });
     out = out.replace(/\\*\\*([^*]+)\\*\\*/g, '<strong>$1</strong>');
     out = out.replace(/\\[\\[([^\\]|#]+)(?:#[^\\]|]+)?(?:\\|([^\\]]+))?\\]\\]/g, (_, target, alias) => {
       const label = alias || target;
@@ -1947,7 +2081,9 @@ export function renderAtlasHtml(dataset) {
         const clickedId = dragState.id;
         dragState.nodeEl.classList.remove('dragging');
         dragState = null;
-        if (!didDrag) {
+        if (didDrag) {
+          savePositions();
+        } else {
           selectNode(clickedId, true, true);
         }
       }
@@ -2338,21 +2474,44 @@ export function renderAtlasHtml(dataset) {
         '</div>'
       : '';
 
-    const verifyCmd = 'vibedebt verify "' + node.slug + '"';
-    const verifyHtml = !isVerified
-      ? '<div class="verify-strip">' +
+    const isLive = Boolean(DATA.liveApi);
+    const verifyCmd = 'npx vibedebt verify "' + node.slug + '"';
+    let verifyHtml = '';
+    if (isLive) {
+      if (!isVerified) {
+        verifyHtml =
+          '<div class="verify-strip">' +
+            '<div class="verify-strip-left">' +
+              '<span class="verify-strip-label">' + esc(t('verifyLiveHint')) + '</span>' +
+            '</div>' +
+            '<button class="live-btn" id="liveVerifyBtn">' + esc(t('verifyNowBtn')) + '</button>' +
+          '</div>';
+      }
+    } else if (!isVerified) {
+      verifyHtml =
+        '<div class="verify-strip">' +
           '<div class="verify-strip-left">' +
             '<span class="verify-strip-label">' + esc(t('verifyHint')) + '</span>' +
             '<code>' + esc(verifyCmd) + '</code>' +
           '</div>' +
           '<button class="ghost-btn" id="copyVerifyBtn">' + esc(t('copyBtn')) + '</button>' +
-        '</div>'
+        '</div>';
+    }
+
+    const guardrailFormHtml = isLive && node.type !== 'concept'
+      ? '<form class="guardrail-form" id="guardrailForm">' +
+          '<input class="guardrail-input" id="guardrailInput" type="text" placeholder="' + esc(t('guardrailPlaceholder')) + '" />' +
+          '<button class="ghost-btn" type="submit" id="guardrailSubmitBtn">' + esc(t('addGuardrailBtn')) + '</button>' +
+        '</form>'
       : '';
 
-    const guardrailsHtml = node.guardrails.length
+    const guardrailsHtml = node.guardrails.length || guardrailFormHtml
       ? '<div class="guardrail-callout">' +
           '<div class="guardrail-title">' + esc(t('guardrailsTitle')) + '</div>' +
-          '<ul>' + node.guardrails.map((g) => '<li>' + formatInline(g) + '</li>').join('') + '</ul>' +
+          (node.guardrails.length
+            ? '<ul>' + node.guardrails.map((g) => '<li>' + formatInline(g) + '</li>').join('') + '</ul>'
+            : '') +
+          guardrailFormHtml +
         '</div>'
       : '';
 
@@ -2378,14 +2537,34 @@ export function renderAtlasHtml(dataset) {
         '</div></div>'
       : '';
 
+    const driftedByFile = new Map();
+    for (const a of (node.driftedAnchors || [])) {
+      driftedByFile.set(a.file, a);
+    }
+
     const filesHtml = node.sourceFiles.length
       ? '<div class="block"><div class="block-label">' + esc(t('filesTitle')) + '</div><ul class="file-list">' +
         node.sourceFiles.map((f) => {
-          const isChanged = node.changedFiles.includes(f) || node.missingFiles.includes(f);
-          const tag = node.missingFiles.includes(f) ? t('fileDeleted') : node.changedFiles.includes(f) ? t('fileModified') : '';
-          return '<li class="file-item ' + (isChanged ? 'changed' : '') + '"><span>' + esc(f) + '</span>' + (tag ? '<span>' + esc(tag) + '</span>' : '') + '</li>';
+          const drifted = driftedByFile.get(f);
+          const isChanged = node.changedFiles.includes(f) || node.missingFiles.includes(f) || Boolean(drifted);
+          const tag = node.missingFiles.includes(f)
+            ? t('fileDeleted')
+            : node.changedFiles.includes(f)
+              ? t('fileModified')
+              : drifted
+                ? ':' + drifted.line + ' ' + t('anchorDrifted')
+                : '';
+          const href = editorHref(f);
+          const fileLabel = href
+            ? '<a class="file-link" href="' + esc(href) + '" title="' + esc(t('openInIde')) + '">' + esc(f) + '</a>'
+            : '<span>' + esc(f) + '</span>';
+          return '<li class="file-item ' + (isChanged ? 'changed' : '') + '">' + fileLabel + (tag ? '<span>' + esc(tag) + '</span>' : '') + '</li>';
         }).join('') +
         '</ul></div>'
+      : '';
+
+    const liveUnverifyAction = isLive && isVerified
+      ? '<button class="ghost-btn" id="liveUnverifyBtn">' + esc(t('unverifyBtn')) + '</button>'
       : '';
 
     el.innerHTML =
@@ -2404,6 +2583,7 @@ export function renderAtlasHtml(dataset) {
             '<div class="inspector-path">' + esc(node.relPath) + (node.sourceCommit ? ' · @' + esc(node.sourceCommit) : '') + '</div>' +
           '</div>' +
           '<div class="inspector-actions">' +
+            liveUnverifyAction +
             '<button class="ghost-btn" id="copyBtn">' + esc(t('copyMdBtn')) + '</button>' +
           '</div>' +
         '</div>' +
@@ -2452,6 +2632,59 @@ export function renderAtlasHtml(dataset) {
         } catch {
           copyVerifyBtn.textContent = t('errorBtn');
         }
+      });
+    }
+
+    async function callLiveVerify(btn, unverify) {
+      btn.disabled = true;
+      btn.textContent = t('savingBtn');
+      try {
+        const res = await fetch('/api/verify', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ target: node.slug, unverify }),
+        });
+        const data = await res.json();
+        if (data && data.ok && data.dataset) {
+          applyDataset(data.dataset);
+          render();
+          return;
+        }
+      } catch {}
+      btn.disabled = false;
+      btn.textContent = t('errorBtn');
+    }
+
+    const liveVerifyBtn = document.getElementById('liveVerifyBtn');
+    if (liveVerifyBtn) liveVerifyBtn.addEventListener('click', () => callLiveVerify(liveVerifyBtn, false));
+    const liveUnverifyBtn = document.getElementById('liveUnverifyBtn');
+    if (liveUnverifyBtn) liveUnverifyBtn.addEventListener('click', () => callLiveVerify(liveUnverifyBtn, true));
+
+    const guardrailForm = document.getElementById('guardrailForm');
+    if (guardrailForm) {
+      guardrailForm.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const input = document.getElementById('guardrailInput');
+        const submitBtn = document.getElementById('guardrailSubmitBtn');
+        const rule = input ? input.value.trim() : '';
+        if (!rule) return;
+        submitBtn.disabled = true;
+        submitBtn.textContent = t('savingBtn');
+        try {
+          const res = await fetch('/api/guardrail', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ target: node.slug, rule }),
+          });
+          const data = await res.json();
+          if (data && data.ok && data.dataset) {
+            applyDataset(data.dataset);
+            render();
+            return;
+          }
+        } catch {}
+        submitBtn.disabled = false;
+        submitBtn.textContent = t('errorBtn');
       });
     }
   }

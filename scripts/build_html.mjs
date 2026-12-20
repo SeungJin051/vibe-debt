@@ -64,12 +64,15 @@ export function loadAtlasDataset({
   atlasDir = '',
   repoSlug = '',
   language = '',
+  editorScheme = '',
+  liveApi = false,
   skipStale = false,
 } = {}) {
   const ctx = resolveRepoContext(repoPath, {
     atlasDir: atlasDir || undefined,
     repoSlug: repoSlug || undefined,
     language: language || undefined,
+    editorScheme: editorScheme || undefined,
   });
 
   const repoFiles = walkMarkdown(ctx.repoAtlasDir);
@@ -178,6 +181,7 @@ export function loadAtlasDataset({
       staleReasons: staleInfo ? staleInfo.reasons : [],
       changedFiles: staleInfo ? staleInfo.changedFiles : [],
       missingFiles: staleInfo ? staleInfo.missingFiles : [],
+      driftedAnchors: staleInfo ? staleInfo.driftedAnchors || [] : [],
       autoMarkdown,
       humanMarkdown,
       guardrails,
@@ -242,9 +246,12 @@ export function loadAtlasDataset({
 
   return {
     generatedAt: new Date().toISOString(),
+    repoRoot: ctx.repoRoot,
     repoSlug: ctx.repoSlug,
     repoAtlasDir: ctx.repoAtlasDir,
     language: ctx.language,
+    editorScheme: ctx.editorScheme,
+    liveApi: Boolean(liveApi),
     headCommit,
     stats: {
       total: filteredNodes.length,
@@ -271,10 +278,19 @@ export function buildAtlasHtml({
   atlasDir = '',
   repoSlug = '',
   language = '',
+  editorScheme = '',
   outputPath = '',
   skipStale = false,
 } = {}) {
-  const dataset = loadAtlasDataset({ repoPath, atlasDir, repoSlug, language, skipStale });
+  const dataset = loadAtlasDataset({
+    repoPath,
+    atlasDir,
+    repoSlug,
+    language,
+    editorScheme,
+    liveApi: false,
+    skipStale,
+  });
   const html = renderAtlasHtml(dataset);
   const outPath = outputPath
     ? path.resolve(outputPath)
@@ -321,6 +337,7 @@ if (isMain) {
       atlasDir: args.atlas || args.vault || '',
       repoSlug: args['repo-slug'] || '',
       language: args.lang || args.language || '',
+      editorScheme: args.editor || '',
       outputPath: args.out || '',
       skipStale: Boolean(args['skip-stale']),
     });

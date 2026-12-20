@@ -8,7 +8,13 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { extractTitle, parseFrontmatter, serializeFrontmatter } from './lib/frontmatter.mjs';
+import {
+  appendGuardrailToBody,
+  extractGuardrails,
+  extractTitle,
+  parseFrontmatter,
+  serializeFrontmatter,
+} from './lib/frontmatter.mjs';
 import { resolveRepoContext } from './config.mjs';
 
 function normalizeKey(value) {
@@ -142,6 +148,42 @@ export function verifyNote({
     status: nextStatus,
     updatedCount: 1,
     updated: [record],
+  };
+}
+
+/**
+ * Append a single guardrail rule to a note's ## Guardrails section without touching auto-blocks.
+ */
+export function addGuardrail({
+  repoPath = process.cwd(),
+  atlasDir = '',
+  repoSlug = '',
+  target = '',
+  rule = '',
+} = {}) {
+  if (!target || !target.trim()) {
+    throw new Error('Provide a target note slug or title.');
+  }
+  const ctx = resolveRepoContext(repoPath, {
+    atlasDir: atlasDir || undefined,
+    repoSlug: repoSlug || undefined,
+  });
+  const notePath = findMatchingNote(ctx, target);
+  if (!notePath) {
+    throw new Error(`Could not find Atlas note matching "${target}" in ${ctx.atlasDir}.`);
+  }
+
+  const raw = fs.readFileSync(notePath, 'utf8');
+  const { data, body } = parseFrontmatter(raw);
+  const nextBody = appendGuardrailToBody(body, rule, ctx.language);
+  const updated = serializeFrontmatter(data, nextBody);
+  fs.writeFileSync(notePath, updated, 'utf8');
+
+  return {
+    repoSlug: ctx.repoSlug,
+    notePath,
+    slug: path.basename(notePath, '.md'),
+    guardrails: extractGuardrails(nextBody),
   };
 }
 

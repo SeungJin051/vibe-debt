@@ -289,30 +289,63 @@ function parseMarkdownTables(markdown) {
   return tables;
 }
 
+function findColumnIndex(headers, patterns, fallback = -1) {
+  const lowered = headers.map((h) => cleanCell(h).toLowerCase());
+  for (let i = 0; i < lowered.length; i += 1) {
+    if (patterns.some((p) => lowered[i].includes(p))) {
+      return i;
+    }
+  }
+  return fallback;
+}
+
 /**
  * Parse a `schema` note's Markdown table into structured tables + FK relationships for ERD rendering.
- * Recognizes tables whose first header contains "Table" or "테이블".
+ * Dynamically resolves column indices by header name (EN/KO) so reordered or 3-column tables work cleanly.
  */
 export function extractSchemaGraph(markdown) {
   const mdTables = parseMarkdownTables(markdown);
-  const target = mdTables.find((t) => {
-    const first = (t.headers[0] || '').toLowerCase();
-    return first.includes('table') || first.includes('테이블') || first.includes('entity');
-  });
+  const target = mdTables.find((t) =>
+    t.headers.some((h) => {
+      const low = cleanCell(h).toLowerCase();
+      return low.includes('table') || low.includes('테이블') || low.includes('entity');
+    })
+  );
 
   if (!target) {
     return { tables: [], relations: [] };
+  }
+
+  const nameIdx = findColumnIndex(target.headers, ['table', '테이블', 'entity'], 0);
+  const pkIdx = findColumnIndex(target.headers, ['pk', 'primary', '기본키'], -1);
+  const fkIdx = findColumnIndex(target.headers, ['fk', 'relation', '외래키', '관계', 'ref'], -1);
+  let colsIdx = findColumnIndex(target.headers, ['column', 'field', '컬럼', '필드'], -1);
+
+  if (colsIdx === -1) {
+    // Pick first remaining column not assigned to name/pk/fk
+    for (let i = 0; i < target.headers.length; i += 1) {
+      if (i !== nameIdx && i !== pkIdx && i !== fkIdx) {
+        colsIdx = i;
+        break;
+      }
+    }
   }
 
   const tables = [];
   const relations = [];
 
   for (const row of target.rows) {
-    const name = cleanCell(row[0]);
+    const name = cleanCell(row[nameIdx]);
     if (!name) continue;
-    const pk = cleanCell(row[1] || '');
-    const columnsRaw = cleanCell(row[2] || '');
-    const fkRaw = cleanCell(row[3] || '');
+    const pk = pkIdx >= 0 ? cleanCell(row[pkIdx] || '') : '';
+    const columnsRaw = colsIdx >= 0 ? cleanCell(row[colsIdx] || '') : '';
+    const fkRaw =
+      fkIdx >= 0
+        ? cleanCell(row[fkIdx] || '')
+        : row
+            .filter((_, idx) => idx !== nameIdx)
+            .map((c) => cleanCell(c))
+            .join(', ');
 
     const columns = columnsRaw
       ? columnsRaw
@@ -349,28 +382,110 @@ export function extractSchemaGraph(markdown) {
 
 /**
  * Parse a `pipeline` note's Markdown table into ordered CI/CD stages.
- * Recognizes tables whose first header contains "Stage", "Job", "Step", or "단계".
+ * Dynamically resolves column indices by header name (EN/KO).
  */
 export function extractPipelineStages(markdown) {
   const mdTables = parseMarkdownTables(markdown);
-  const target = mdTables.find((t) => {
-    const first = (t.headers[0] || '').toLowerCase();
-    return (
-      first.includes('stage') ||
-      first.includes('job') ||
-      first.includes('step') ||
-      first.includes('단계')
-    );
-  });
+  const target = mdTables.find((t) =>
+    t.headers.some((h) => {
+      const low = cleanCell(h).toLowerCase();
+      return low.includes('stage') || low.includes('job') || low.includes('step') || low.includes('단계');
+    })
+  );
 
   if (!target) return [];
 
+  const nameIdx = findColumnIndex(target.headers, ['stage', 'job', 'step', '단계'], 0);
+  const condIdx = findColumnIndex(target.headers, ['condition', 'trigger', 'when', '조건', '트리거'], -1);
+  const runsIdx = findColumnIndex(target.headers, ['run', 'command', 'tool', 'script', '실행', '명령'], -1);
+  const targetIdx = findColumnIndex(target.headers, ['target', 'runner', 'region', 'env', '대상', '리전'], -1);
+
   return target.rows
     .map((row) => ({
-      name: cleanCell(row[0]),
-      condition: cleanCell(row[1] || ''),
-      runs: cleanCell(row[2] || ''),
-      target: cleanCell(row[3] || ''),
+      name: cleanCell(row[nameIdx]),
+      condition: condIdx >= 0 ? cleanCell(row[condIdx] || '') : '',
+      runs: runsIdx >= 0 ? cleanCell(row[runsIdx] || '') : '',
+      target: targetIdx >= 0 ? cleanCell(row[targetIdx] || '') : '',
     }))
     .filter((s) => Boolean(s.name));
+}
+
+/**
+ * Extract `path/to/file.ext:line` code anchors from Markdown (ignoring URLs).
+ */
+export function extractFileLineAnchors(markdown) {
+  const text = String(markdown || '');
+  const anchors = [];
+  const seen = new Set();
+  const regex = /(?:^|[\s`(\[])([A-Za-z0-9._-]+(?:\/[A-Za-z0-9._-]+)+\.[A-Za-z0-9]{1,10}):(\d+)(?=$|[\s`),\]])/gm;
+  let m;
+  while ((m = regex.exec(text)) !== null) {
+    const file = m[1];
+    const line = Number(m[2]);
+    if (!Number.isFinite(line) || line <= 0) continue;
+    const key = `${file}:${line}`;
+    if (!seen.has(key)) {
+      seen.add(key);
+      anchors.push({ file, line });
+    }
+  }
+  return anchors;
+}
+
+/**
+ * Safely append a bullet rule under an existing Guardrails section (or create one at EOF).
+ * Never modifies content inside <!-- vibedebt:auto:start --> ... <!-- vibedebt:auto:end -->.
+ */
+export function appendGuardrailToBody(body, rule, language = 'en') {
+  const cleanRule = String(rule || '')
+    .replace(/\r?\n/g, ' ')
+    .replace(/^[-*]\s+/, '')
+    .trim();
+  if (!cleanRule) {
+    throw new Error('Guardrail rule cannot be empty.');
+  }
+
+  const normalized = String(body || '').replace(/\r\n/g, '\n');
+  const lines = normalized.split('\n');
+  let sectionHeaderIdx = -1;
+  let insertIdx = -1;
+
+  for (let i = 0; i < lines.length; i += 1) {
+    const trimmed = lines[i].trim();
+    if (/^##\s+/.test(trimmed)) {
+      if (sectionHeaderIdx !== -1) {
+        insertIdx = i;
+        break;
+      }
+      const heading = trimmed.replace(/^##\s+/, '').toLowerCase();
+      if (
+        heading.includes('guardrail') ||
+        heading.includes('레거시 주의점') ||
+        heading.includes('주의점')
+      ) {
+        sectionHeaderIdx = i;
+      }
+    }
+  }
+
+  const bulletLine = `- ${cleanRule}`;
+  if (sectionHeaderIdx === -1) {
+    const heading = language === 'ko' ? '## 레거시 주의점 (Guardrails)' : '## Guardrails';
+    const base = normalized.trimEnd();
+    return `${base}\n\n${heading}\n${bulletLine}\n`;
+  }
+
+  if (insertIdx === -1) {
+    const base = normalized.trimEnd();
+    return `${base}\n${bulletLine}\n`;
+  }
+
+  // Insert right before the next ## heading (skipping trailing blank lines before it)
+  let pos = insertIdx;
+  while (pos > sectionHeaderIdx + 1 && lines[pos - 1].trim() === '') {
+    pos -= 1;
+  }
+  lines.splice(pos, 0, bulletLine);
+  const out = lines.join('\n');
+  return out.endsWith('\n') ? out : `${out}\n`;
 }

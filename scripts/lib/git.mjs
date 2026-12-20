@@ -75,13 +75,17 @@ export function isValidCommit(cwd, commitSha) {
 
 /**
  * Return files changed between a past commit and HEAD.
+ * Ignores whitespace-only formatting churn by default (`-w`).
  */
-export function getDiffFilesSince(cwd, fromCommit) {
+export function getDiffFilesSince(cwd, fromCommit, { ignoreWhitespace = true } = {}) {
   if (!isValidCommit(cwd, fromCommit)) {
     return [];
   }
   try {
-    const out = runGit(['diff', '--name-only', `${fromCommit}..HEAD`], cwd);
+    const args = ignoreWhitespace
+      ? ['diff', '-w', '--name-only', `${fromCommit}..HEAD`]
+      : ['diff', '--name-only', `${fromCommit}..HEAD`];
+    const out = runGit(args, cwd);
     return out ? out.split('\n').map((f) => f.trim()).filter(Boolean) : [];
   } catch {
     return [];
@@ -90,8 +94,9 @@ export function getDiffFilesSince(cwd, fromCommit) {
 
 /**
  * Return modified, staged, or untracked files in the working tree.
+ * When ignoreWhitespace=true, tracked files with only whitespace/formatting changes are excluded.
  */
-export function getWorkingTreeChangedFiles(cwd) {
+export function getWorkingTreeChangedFiles(cwd, { ignoreWhitespace = true } = {}) {
   try {
     const out = execFileSync('git', ['status', '--porcelain', '-uall'], {
       cwd,
@@ -99,16 +104,32 @@ export function getWorkingTreeChangedFiles(cwd) {
       stdio: ['ignore', 'pipe', 'pipe'],
     });
     if (!out.trim()) return [];
+
+    let nonWsTracked = null;
+    if (ignoreWhitespace) {
+      try {
+        const diffOut = runGit(['diff', '-w', '--name-only', 'HEAD'], cwd);
+        nonWsTracked = new Set(diffOut ? diffOut.split('\n').map((f) => f.trim()).filter(Boolean) : []);
+      } catch {
+        nonWsTracked = null;
+      }
+    }
+
     const files = new Set();
     for (const line of out.split('\n')) {
       if (line.length < 4) continue;
       // Format: XY path or XY old -> new (preserve column 0 space!)
+      const status = line.slice(0, 2);
       const filePart = line.slice(3).trim();
       const arrowIdx = filePart.indexOf(' -> ');
-      const target = arrowIdx !== -1 ? filePart.slice(arrowIdx + 4) : filePart;
-      if (target) {
-        files.add(target.replace(/^"|"$/g, ''));
+      const target = (arrowIdx !== -1 ? filePart.slice(arrowIdx + 4) : filePart).replace(/^"|"$/g, '');
+      if (!target) continue;
+
+      const isPureModify = status === ' M' || status === 'M ' || status === 'MM';
+      if (ignoreWhitespace && nonWsTracked && isPureModify && !nonWsTracked.has(target)) {
+        continue;
       }
+      files.add(target);
     }
     return [...files];
   } catch {
@@ -129,5 +150,42 @@ export function getRecentlyCommittedFiles(cwd, commitCount = 5) {
     return [...new Set(out.split('\n').map((f) => f.trim()).filter(Boolean))];
   } catch {
     return [];
+  }
+}
+
+/**
+ * Return the most frequently modified files over the last N commits.
+ */
+export function getFileHotspots(cwd, commitCount = 40, limit = 10) {
+  try {
+    const out = runGit(
+      ['log', `-n`, String(commitCount), '--name-only', '--pretty=format:'],
+      cwd
+    );
+    if (!out) return [];
+    const counts = new Map();
+    for (const raw of out.split('\n')) {
+      const f = raw.trim();
+      if (!f) continue;
+      counts.set(f, (counts.get(f) || 0) + 1);
+    }
+    return [...counts.entries()]
+      .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+      .slice(0, limit)
+      .map(([file, touches]) => ({ file, touches }));
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * List git-tracked + non-ignored untracked files quickly using git ls-files.
+ */
+export function listRepoFilesFast(cwd) {
+  try {
+    const out = runGit(['ls-files', '--cached', '--others', '--exclude-standard'], cwd);
+    return out ? out.split('\n').map((f) => f.trim()).filter(Boolean) : null;
+  } catch {
+    return null;
   }
 }

@@ -45,6 +45,12 @@ export function normalizeLanguage(lang, fallback = 'en') {
   return code === 'ko' ? 'ko' : 'en';
 }
 
+export function normalizeEditorScheme(scheme, fallback = 'vscode') {
+  if (!scheme || typeof scheme !== 'string') return fallback;
+  const cleaned = scheme.trim().toLowerCase().replace(/[^a-z0-9+.-]/g, '');
+  return cleaned || fallback;
+}
+
 export function loadConfig() {
   const configPath = getConfigPath();
   if (!fs.existsSync(configPath)) {
@@ -52,6 +58,7 @@ export function loadConfig() {
       version: 1,
       defaultAtlasDir: getDefaultAtlasDir(),
       defaultLanguage: 'en',
+      editorScheme: 'vscode',
       repos: {},
     };
   }
@@ -60,6 +67,7 @@ export function loadConfig() {
     version: raw.version ?? 1,
     defaultAtlasDir: raw.defaultAtlasDir ?? getDefaultAtlasDir(),
     defaultLanguage: normalizeLanguage(raw.defaultLanguage, 'en'),
+    editorScheme: normalizeEditorScheme(raw.editorScheme, 'vscode'),
     repos: raw.repos ?? {},
   };
 }
@@ -79,6 +87,7 @@ export function initRepoConfig({
   atlasDir = '',
   slug = '',
   language = '',
+  editorScheme = '',
   allowInsideRepo = false,
 } = {}) {
   const resolvedInput = path.resolve(expandHome(repoPath));
@@ -98,10 +107,12 @@ export function initRepoConfig({
 
   const repoSlug = slug || deriveRepoSlug(repoRoot, remoteUrl);
   const resolvedLang = normalizeLanguage(language || config.defaultLanguage, 'en');
+  const resolvedEditor = normalizeEditorScheme(editorScheme || config.editorScheme, 'vscode');
   config.repos[repoRoot] = {
     slug: repoSlug,
     atlasDir: resolvedAtlas,
     language: resolvedLang,
+    editorScheme: resolvedEditor,
     remoteUrl,
     updatedAt: new Date().toISOString(),
   };
@@ -121,6 +132,7 @@ export function initRepoConfig({
     repoRoot,
     repoSlug,
     language: resolvedLang,
+    editorScheme: resolvedEditor,
     atlasDir: resolvedAtlas,
     repoAtlasDir,
   };
@@ -149,6 +161,11 @@ export function resolveRepoContext(cwd = process.cwd(), overrides = {}) {
     'en'
   );
 
+  const editorScheme = normalizeEditorScheme(
+    overrides.editorScheme || entry?.editorScheme || config.editorScheme,
+    'vscode'
+  );
+
   const repoAtlasDir = path.join(atlasDir, 'repos', repoSlug);
   const configured = Boolean(entry) || fs.existsSync(repoAtlasDir);
 
@@ -157,6 +174,7 @@ export function resolveRepoContext(cwd = process.cwd(), overrides = {}) {
     repoRoot,
     repoSlug,
     language,
+    editorScheme,
     atlasDir,
     repoAtlasDir,
     conceptsDir: path.join(atlasDir, 'concepts'),
