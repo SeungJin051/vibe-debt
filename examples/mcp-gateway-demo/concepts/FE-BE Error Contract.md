@@ -1,7 +1,9 @@
 ---
 vibedebt_type: concept
+status: verified
 layer: [concept]
 updated_at: 2026-12-18
+verified_at: 2026-12-20
 tags: [boundary, error-handling, api-contract]
 ---
 

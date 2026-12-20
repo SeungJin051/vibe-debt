@@ -96,11 +96,13 @@ export function parseFrontmatter(markdown) {
 
 const PREFERRED_KEY_ORDER = [
   'vibedebt_type',
+  'status',
   'repo',
   'layer',
   'source_files',
   'source_commit',
   'updated_at',
+  'verified_at',
   'tags',
 ];
 

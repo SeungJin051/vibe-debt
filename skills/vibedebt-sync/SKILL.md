@@ -28,7 +28,7 @@ Inspect the JSON output:
 - For each stale note:
   1. Inspect the changed/deleted `source_files` (read-only).
   2. Update line numbers, call flow steps, symbol tables, and `source_files` (removing deleted paths or replacing renamed paths).
-  3. Write ONLY the auto-block via `bin/vibedebt.mjs sync-note ... --no-html`.
+  3. Write ONLY the auto-block via `bin/vibedebt.mjs sync-note ... --no-html`, matching the note's existing language (`en` or `ko`).
   4. Never modify text outside `<!-- vibedebt:auto:start -->` ... `<!-- vibedebt:auto:end -->`.
 - If `unmappedChangedFiles` represent a meaningful new feature/boundary (not trivial config/test churn), ask the user or add them to the appropriate flow/module note.
 
@@ -39,6 +39,6 @@ node <plugin_root>/bin/vibedebt.mjs build --repo <repo_root>
 
 ### 4. Report delta
 Summarize concisely:
-- Which notes were refreshed (and why)
+- Which notes were refreshed (and why — notes whose auto-block changed automatically return to `status: draft` until reviewed)
 - Whether any `unresolvedLinks` remain
-- The updated `atlas.html` path
+- The updated `atlas.html` path and `vibedebt verify <slug>` command to re-verify once reviewed

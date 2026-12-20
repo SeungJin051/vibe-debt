@@ -39,12 +39,19 @@ export function isSubPath(parentDir, childDir) {
   return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel));
 }
 
+export function normalizeLanguage(lang, fallback = 'en') {
+  if (!lang || typeof lang !== 'string') return fallback;
+  const code = lang.trim().toLowerCase().slice(0, 2);
+  return code === 'ko' ? 'ko' : 'en';
+}
+
 export function loadConfig() {
   const configPath = getConfigPath();
   if (!fs.existsSync(configPath)) {
     return {
       version: 1,
       defaultAtlasDir: getDefaultAtlasDir(),
+      defaultLanguage: 'en',
       repos: {},
     };
   }
@@ -52,6 +59,7 @@ export function loadConfig() {
   return {
     version: raw.version ?? 1,
     defaultAtlasDir: raw.defaultAtlasDir ?? getDefaultAtlasDir(),
+    defaultLanguage: normalizeLanguage(raw.defaultLanguage, 'en'),
     repos: raw.repos ?? {},
   };
 }
@@ -70,11 +78,12 @@ export function initRepoConfig({
   repoPath = process.cwd(),
   atlasDir = '',
   slug = '',
+  language = '',
   allowInsideRepo = false,
 } = {}) {
   const resolvedInput = path.resolve(expandHome(repoPath));
   const repoRoot = getRepoRoot(resolvedInput) ?? resolvedInput;
-  const remoteUrl = getRemoteOriginUrl(repoRoot);
+  const remoteUrl = slug ? '' : getRemoteOriginUrl(repoRoot);
   const config = loadConfig();
 
   const resolvedAtlas = path.resolve(
@@ -88,9 +97,11 @@ export function initRepoConfig({
   }
 
   const repoSlug = slug || deriveRepoSlug(repoRoot, remoteUrl);
+  const resolvedLang = normalizeLanguage(language || config.defaultLanguage, 'en');
   config.repos[repoRoot] = {
     slug: repoSlug,
     atlasDir: resolvedAtlas,
+    language: resolvedLang,
     remoteUrl,
     updatedAt: new Date().toISOString(),
   };
@@ -106,6 +117,7 @@ export function initRepoConfig({
     configPath,
     repoRoot,
     repoSlug,
+    language: resolvedLang,
     atlasDir: resolvedAtlas,
     repoAtlasDir,
   };
@@ -124,9 +136,15 @@ export function resolveRepoContext(cwd = process.cwd(), overrides = {}) {
     ? path.resolve(expandHome(overrides.atlasDir))
     : entry?.atlasDir || config.defaultAtlasDir || getDefaultAtlasDir();
 
-  const remoteUrl = entry?.remoteUrl || getRemoteOriginUrl(repoRoot);
   const repoSlug =
-    overrides.repoSlug || entry?.slug || deriveRepoSlug(repoRoot, remoteUrl);
+    overrides.repoSlug ||
+    entry?.slug ||
+    deriveRepoSlug(repoRoot, entry?.remoteUrl || getRemoteOriginUrl(repoRoot));
+
+  const language = normalizeLanguage(
+    overrides.language || entry?.language || config.defaultLanguage,
+    'en'
+  );
 
   const repoAtlasDir = path.join(atlasDir, 'repos', repoSlug);
   const configured = Boolean(entry) || fs.existsSync(repoAtlasDir);
@@ -135,6 +153,7 @@ export function resolveRepoContext(cwd = process.cwd(), overrides = {}) {
     configured,
     repoRoot,
     repoSlug,
+    language,
     atlasDir,
     repoAtlasDir,
     conceptsDir: path.join(atlasDir, 'concepts'),
@@ -172,6 +191,7 @@ if (isMain) {
         repoPath: args.repo || process.cwd(),
         atlasDir: args.atlas || args.vault || '',
         slug: args.slug || '',
+        language: args.lang || args.language || '',
         allowInsideRepo: Boolean(args['allow-inside-repo']),
       });
       console.log(JSON.stringify(result, null, 2));
@@ -179,6 +199,7 @@ if (isMain) {
       const result = resolveRepoContext(args.repo || process.cwd(), {
         atlasDir: args.atlas || args.vault,
         repoSlug: args.slug,
+        language: args.lang || args.language,
       });
       console.log(JSON.stringify(result, null, 2));
     } else {

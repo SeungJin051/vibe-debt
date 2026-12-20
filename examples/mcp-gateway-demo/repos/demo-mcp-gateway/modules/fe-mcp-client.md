@@ -1,5 +1,6 @@
 ---
 vibedebt_type: module
+status: verified
 repo: demo-mcp-gateway
 layer: [fe]
 source_files:
@@ -7,6 +8,7 @@ source_files:
   - apps/web/src/api/mcpClient.ts
 source_commit: 7e4c19a
 updated_at: 2026-12-18
+verified_at: 2026-12-20
 tags: [fe, react, hooks]
 ---
 

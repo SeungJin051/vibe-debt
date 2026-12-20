@@ -1,5 +1,6 @@
 ---
 vibedebt_type: flow
+status: verified
 repo: demo-mcp-gateway
 layer: [fe, boundary, be]
 source_files:
@@ -9,6 +10,7 @@ source_files:
   - services/gateway/src/upstream/adapter.ts
 source_commit: 7e4c19a
 updated_at: 2026-12-18
+verified_at: 2026-12-20
 tags: [mcp, tools-call, timeout, boundary]
 ---
 

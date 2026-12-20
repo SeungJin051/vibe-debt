@@ -1,5 +1,6 @@
 ---
 vibedebt_type: flow
+status: draft
 repo: demo-mcp-gateway
 layer: [boundary, be]
 source_files:

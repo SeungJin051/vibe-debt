@@ -1,8 +1,10 @@
 # vibedebt
 
+**English** | [한국어](./README.ko.md)
+
 > **Technical debt lives in the codebase. Vibe debt lives in your head.**
 
-`vibedebt` is a zero-footprint, zero-dependency agent plugin and script suite that turns any codebase (any language) into a **living personal Architecture Atlas** outside your team repository — stored as **Plain Markdown** and compiled into a single-file, Claude-Artifact-style interactive HTML viewer (`atlas.html`).
+`vibedebt` is a zero-footprint, zero-dependency agent plugin and script suite that turns any codebase (any language) into a **living personal Architecture Atlas** outside your team repository — stored as **Plain Markdown** and compiled into a single-file, interactive monochrome HTML ontology viewer (`atlas.html`).
 
 ---
 
@@ -47,7 +49,9 @@ They complement each other: the faster agents ship code, the more valuable an ex
 * **Prove-it file anchors**: `sync-note` verifies every `source_files` path actually exists on disk before writing.
 * **Human notes are sacred**: Updates ONLY frontmatter and content between `<!-- vibedebt:auto:start -->` and `<!-- vibedebt:auto:end -->`. Refuses to overwrite if markers are broken.
 * **Git-backed staleness**: `check_stale.mjs` compares `source_files` + `source_commit` against `git diff` and working tree edits so you only refresh drifted notes.
+* **Draft → Verified comprehension debt tracking**: Newly mapped or updated notes start as `status: draft` (shown with dashed borders and a debt counter in `atlas.html`). Once you review a node, run `vibedebt verify <slug>` to mark it owned — no quizzes required.
 * **Closed-loop legacy defense**: Bullet points you write under `## Guardrails` are automatically injected on `SessionStart` (`hooks.json`) so future agent sessions stop copying legacy traps.
+* **EN / KO i18n**: Configure per-repo defaults with `--lang en|ko` and switch the `atlas.html` interface live between English and Korean with a single click.
 
 ---
 
@@ -71,16 +75,17 @@ npm run demo
 # Builds examples/mcp-gateway-demo/repos/demo-mcp-gateway/atlas.html
 ```
 
-Open `examples/mcp-gateway-demo/repos/demo-mcp-gateway/atlas.html` in any browser to explore the interactive layered architecture graph, execution flows, protocol-to-code map, concept backlinks, and legacy guardrails.
+Open `examples/mcp-gateway-demo/repos/demo-mcp-gateway/atlas.html` in any browser to explore the monochrome dark-first ontology graph (pan/zoom/drag/`▶ Trace`), responsive vertical lanes, protocol-to-code map, Draft vs. Verified debt progress, concept backlinks, and legacy guardrails.
 
 ### 3. Use in your daily workflow (zero quizzes, zero flow interruption)
 
 | Moment | What you run / say | What happens |
 |---|---|---|
-| **Session start** | *(Automatic via `SessionStart` hook)* | Injects your personal `## Guardrails` + stale note count for the current repo |
+| **Session start** | *(Automatic via `SessionStart` hook)* | Injects your personal `## Guardrails` + unverified draft & stale counts |
 | **Before a ticket** | *"Recall my vibedebt map for MCP gateway"* (`vibedebt-recall`) | Loads flows, FE-BE contracts, and legacy traps before coding |
-| **After building** | *"Map how tools/call flows end-to-end"* (`vibedebt-map`) | Traces code read-only, writes external Markdown, compiles `atlas.html` |
-| **After code edits** | *"Sync my vibedebt atlas"* (`vibedebt-sync`) | Checks `git diff`, refreshes only stale nodes, preserves all human notes |
+| **After building** | *"Map how tools/call flows end-to-end"* (`vibedebt-map`) | Traces code read-only, writes external Markdown (`status: draft`), compiles `atlas.html` |
+| **30s PR review** | `vibedebt verify tools-call-flow` | Marks reviewed nodes `verified` without touching a byte of your notes |
+| **After code edits** | *"Sync my vibedebt atlas"* (`vibedebt-sync`) | Checks `git diff`, refreshes only stale nodes (reopening changed ones as `draft`) |
 
 ---
 
@@ -89,11 +94,12 @@ Open `examples/mcp-gateway-demo/repos/demo-mcp-gateway/atlas.html` in any browse
 All deterministic operations live behind one zero-dependency CLI (`bin/vibedebt.mjs`):
 
 ```bash
-node ./bin/vibedebt.mjs init --repo /path/to/repo [--atlas ~/my-atlas]
+node ./bin/vibedebt.mjs init --repo /path/to/repo [--atlas ~/my-atlas] [--lang en|ko]
 node ./bin/vibedebt.mjs status --repo /path/to/repo
 node ./bin/vibedebt.mjs stale --repo /path/to/repo
+node ./bin/vibedebt.mjs verify <slug-or-title> [--all] [--unverify]
 node ./bin/vibedebt.mjs recall --repo /path/to/repo --query "mcp"
-node ./bin/vibedebt.mjs build --repo /path/to/repo
+node ./bin/vibedebt.mjs build --repo /path/to/repo [--lang en|ko]
 ```
 
 ## Run Tests
@@ -102,7 +108,7 @@ node ./bin/vibedebt.mjs build --repo /path/to/repo
 npm test
 ```
 
-Verifies frontmatter round-tripping, zero-footprint guards, source-file proof checks, human-note preservation, git staleness detection, single-file HTML compilation, and `SessionStart` protojson hook contracts.
+Verifies frontmatter round-tripping, zero-footprint guards, source-file proof checks, human-note preservation, draft/verified transitions, git staleness detection, single-file HTML compilation, and `SessionStart` protojson hook contracts.
 
 ## License
 

@@ -1,5 +1,6 @@
 ---
 vibedebt_type: concept
+status: draft
 layer: [concept]
 updated_at: YYYY-MM-DD
 tags: [concept]

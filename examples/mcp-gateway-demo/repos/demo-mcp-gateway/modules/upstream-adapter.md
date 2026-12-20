@@ -1,5 +1,6 @@
 ---
 vibedebt_type: module
+status: draft
 repo: demo-mcp-gateway
 layer: [be]
 source_files:

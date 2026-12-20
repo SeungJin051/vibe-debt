@@ -1,5 +1,6 @@
 ---
 vibedebt_type: flow
+status: draft
 repo: <org/repo>
 layer: [fe, boundary, be]
 source_files:

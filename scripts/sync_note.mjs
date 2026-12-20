@@ -21,11 +21,13 @@ import {
   parseFrontmatter,
   replaceAutoBlock,
   serializeFrontmatter,
+  splitAutoBlock,
 } from './lib/frontmatter.mjs';
 import { getHeadShortSha, sanitizeSlug } from './lib/git.mjs';
 import { isSubPath, resolveRepoContext } from './config.mjs';
 
 const VALID_TYPES = new Set(['architecture', 'flow', 'module', 'concept']);
+const VALID_STATUSES = new Set(['draft', 'verified']);
 
 function normalizeNoteKey(name) {
   return String(name).replace(/\.md$/i, '').trim().toLowerCase();
@@ -82,21 +84,38 @@ export function resolveNoteFilePath({ type, slug, title, repoAtlasDir, conceptsD
   return path.join(repoAtlasDir, subDir, `${safeSlug}.md`);
 }
 
-function buildInitialBody({ type, title, autoContent }) {
+function buildInitialBody({ type, title, autoContent, language = 'en' }) {
   const heading = title || (type === 'architecture' ? 'Architecture Overview' : 'Untitled Note');
-  const humanTemplate =
-    type === 'concept'
-      ? [
-          '## My Notes & Trade-offs',
-          '<!-- Write your own mental model, trade-offs, or interview talking points here. vibedebt never overwrites below the auto block. -->',
-        ].join('\n')
-      : [
-          '## My Notes & Trade-offs',
-          '<!-- Write why this exists, rejected alternatives, or personal notes. vibedebt never overwrites this section. -->',
-          '',
-          '## Guardrails',
-          '<!-- Add bullet rules here (e.g., "- Do not call legacyFetch() here"). These are injected into future agent sessions. -->',
-        ].join('\n');
+  let humanTemplate;
+  if (language === 'ko') {
+    humanTemplate =
+      type === 'concept'
+        ? [
+            '## 내 메모 & 트레이드오프',
+            '<!-- 개인 이해 요약, 트레이드오프, 면접 설명 포인트를 적어두세요. 자동 영역 바깥은 절대 덮어쓰지 않습니다. -->',
+          ].join('\n')
+        : [
+            '## 내 메모 & 트레이드오프',
+            '<!-- 설계 이유나 포기한 대안을 적어두세요. 자동 영역 바깥은 절대 덮어쓰지 않습니다. -->',
+            '',
+            '## 레거시 주의점 (Guardrails)',
+            '<!-- 여기에 적은 불릿 규칙은 다음 세션 시작 시 에이전트에게 자동 주입됩니다. -->',
+          ].join('\n');
+  } else {
+    humanTemplate =
+      type === 'concept'
+        ? [
+            '## My Notes & Trade-offs',
+            '<!-- Write your own mental model, trade-offs, or interview talking points here. vibedebt never overwrites below the auto block. -->',
+          ].join('\n')
+        : [
+            '## My Notes & Trade-offs',
+            '<!-- Write why this exists, rejected alternatives, or personal notes. vibedebt never overwrites this section. -->',
+            '',
+            '## Guardrails',
+            '<!-- Add bullet rules here (e.g., "- Do not call legacyFetch() here"). These are injected into future agent sessions. -->',
+          ].join('\n');
+  }
 
   return `# ${heading}\n\n${AUTO_START_MARKER}\n${autoContent.trim()}\n${AUTO_END_MARKER}\n\n${humanTemplate}\n`;
 }
@@ -114,6 +133,8 @@ export function syncNote({
   layer = [],
   sourceFiles = [],
   tags = [],
+  status = '',
+  language = '',
   autoContent = '',
   allowMissingFiles = false,
   allowInsideRepo = false,
@@ -121,7 +142,12 @@ export function syncNote({
   const ctx = resolveRepoContext(repoPath, {
     atlasDir: atlasDir || undefined,
     repoSlug: repoSlug || undefined,
+    language: language || undefined,
   });
+
+  if (status && !VALID_STATUSES.has(status)) {
+    throw new Error(`Invalid status "${status}". Must be "draft" or "verified".`);
+  }
 
   if (!allowInsideRepo && isSubPath(ctx.repoRoot, ctx.atlasDir)) {
     throw new Error(
@@ -161,16 +187,30 @@ export function syncNote({
 
   let action = 'created';
   let finalMarkdown = '';
+  let finalStatus = status || 'draft';
 
   if (fs.existsSync(notePath)) {
     action = 'updated';
     const existingRaw = fs.readFileSync(notePath, 'utf8');
     const parsed = parseFrontmatter(existingRaw);
+    const prevParts = splitAutoBlock(parsed.body);
+    const autoChanged = !prevParts || prevParts.auto !== autoContent.trim();
 
     const mergedBody = replaceAutoBlock(parsed.body, autoContent);
+
+    if (status) {
+      finalStatus = status;
+    } else if (autoChanged) {
+      // Underlying auto-mapped architecture changed -> reopen as draft until reviewed.
+      finalStatus = 'draft';
+    } else {
+      finalStatus = parsed.data.status || 'draft';
+    }
+
     const mergedData = {
       ...parsed.data,
       vibedebt_type: type,
+      status: finalStatus,
       ...(type !== 'concept' ? { repo: ctx.repoSlug } : {}),
       ...(normalizedLayers.length > 0 ? { layer: normalizedLayers } : {}),
       ...(type !== 'concept' ? { source_files: normalizedSourceFiles } : {}),
@@ -178,33 +218,46 @@ export function syncNote({
       updated_at: today,
       ...(normalizedTags.length > 0 ? { tags: normalizedTags } : {}),
     };
+
+    if (finalStatus === 'verified') {
+      mergedData.verified_at = parsed.data.verified_at || today;
+    } else {
+      delete mergedData.verified_at;
+    }
 
     finalMarkdown = serializeFrontmatter(mergedData, mergedBody);
   } else {
     const initialData = {
       vibedebt_type: type,
+      status: finalStatus,
       ...(type !== 'concept' ? { repo: ctx.repoSlug } : {}),
       ...(normalizedLayers.length > 0 ? { layer: normalizedLayers } : {}),
       ...(type !== 'concept' ? { source_files: normalizedSourceFiles } : {}),
       ...(headCommit ? { source_commit: headCommit } : {}),
       updated_at: today,
+      ...(finalStatus === 'verified' ? { verified_at: today } : {}),
       ...(normalizedTags.length > 0 ? { tags: normalizedTags } : {}),
     };
 
-    const initialBody = buildInitialBody({ type, title, autoContent });
+    const initialBody = buildInitialBody({ type, title, autoContent, language: ctx.language });
     finalMarkdown = serializeFrontmatter(initialData, initialBody);
   }
 
   fs.writeFileSync(notePath, finalMarkdown, 'utf8');
 
-  const knownKeys = collectKnownNoteKeys(ctx.repoAtlasDir, ctx.conceptsDir);
   const links = extractWikilinks(finalMarkdown);
-  const unresolvedLinks = links.filter((link) => !knownKeys.has(normalizeNoteKey(link)));
+  let unresolvedLinks = [];
+  if (links.length > 0) {
+    const knownKeys = collectKnownNoteKeys(ctx.repoAtlasDir, ctx.conceptsDir);
+    unresolvedLinks = links.filter((link) => !knownKeys.has(normalizeNoteKey(link)));
+  }
 
   return {
     action,
     notePath,
     repoSlug: ctx.repoSlug,
+    language: ctx.language,
+    status: finalStatus,
     sourceCommit: headCommit,
     sourceFilesCount: normalizedSourceFiles.length,
     links,
@@ -260,12 +313,14 @@ if (isMain) {
       repoPath: args.repo || process.cwd(),
       atlasDir: args.atlas || args.vault || '',
       repoSlug: args['repo-slug'] || '',
+      language: args.lang || args.language || '',
       type: args.type,
       slug: args.slug || '',
       title: args.title || '',
       layer: splitCsv(args.layer),
       sourceFiles: splitCsv(args['source-files']),
       tags: splitCsv(args.tags),
+      status: typeof args.status === 'string' ? args.status : '',
       autoContent,
       allowMissingFiles: Boolean(args['allow-missing-files']),
       allowInsideRepo: Boolean(args['allow-inside-repo']),

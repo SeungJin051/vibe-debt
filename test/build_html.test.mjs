@@ -75,6 +75,64 @@ test('buildAtlasHtml compiles self-contained offline HTML with safe JSON escapin
     // Embedded script tag injection must be safely escaped
     assert.doesNotMatch(html, /<\/script>` edge payload/);
     assert.match(html, /\\u003c\/script\\u003e/);
+    // Inline app script must be syntactically valid JavaScript
+    const scripts = [...html.matchAll(/<script(?:\s+[^>]*)?>([\s\S]*?)<\/script>/g)];
+    assert.equal(scripts.length, 2);
+    assert.doesNotThrow(() => JSON.parse(scripts[0][1]));
+    assert.doesNotThrow(() => new Function(scripts[1][1]));
+    assert.match(html, /id="langBtn"/);
+    assert.match(html, /<html lang="en"/);
+  } finally {
+    process.env.VIBEDEBT_HOME = prevHome;
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('EN/KO language config persists, scaffolds Korean human sections, and compiles <html lang="ko">', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'vibedebt-i18n-test-'));
+  const repoDir = path.join(root, 'repo');
+  const atlasDir = path.join(root, 'atlas');
+  const homeDir = path.join(root, 'home');
+  const prevHome = process.env.VIBEDEBT_HOME;
+  process.env.VIBEDEBT_HOME = homeDir;
+
+  try {
+    fs.mkdirSync(path.join(repoDir, 'src'), { recursive: true });
+    fs.writeFileSync(path.join(repoDir, 'src', 'index.ts'), 'export const ok = true;\n');
+
+    execFileSync('git', ['init', '-b', 'main'], { cwd: repoDir });
+    execFileSync('git', ['config', 'user.email', 'test@example.com'], { cwd: repoDir });
+    execFileSync('git', ['config', 'user.name', 'Test User'], { cwd: repoDir });
+    execFileSync('git', ['add', '.'], { cwd: repoDir });
+    execFileSync('git', ['commit', '-m', 'init'], { cwd: repoDir });
+
+    const cfg = initRepoConfig({ repoPath: repoDir, atlasDir, slug: 'ko-demo', language: 'ko' });
+    assert.equal(cfg.language, 'ko');
+
+    const created = syncNote({
+      repoPath: repoDir,
+      type: 'module',
+      slug: 'core-entry',
+      title: 'Core Entry',
+      layer: ['be'],
+      sourceFiles: ['src/index.ts'],
+      autoContent: '## 역할\n엔트리 포인트.',
+    });
+    assert.equal(created.language, 'ko');
+    const md = fs.readFileSync(created.notePath, 'utf8');
+    assert.match(md, /## 레거시 주의점 \(Guardrails\)/);
+    assert.match(md, /## 내 메모 & 트레이드오프/);
+
+    const dataset = loadAtlasDataset({ repoPath: repoDir });
+    assert.equal(dataset.language, 'ko');
+
+    const built = buildAtlasHtml({ repoPath: repoDir });
+    assert.equal(built.language, 'ko');
+    const html = fs.readFileSync(built.outputPath, 'utf8');
+    assert.match(html, /<html lang="ko"/);
+    assert.match(html, /아틀라스 검색\.\.\./);
+    const scripts = [...html.matchAll(/<script(?:\s+[^>]*)?>([\s\S]*?)<\/script>/g)];
+    assert.doesNotThrow(() => new Function(scripts[1][1]));
   } finally {
     process.env.VIBEDEBT_HOME = prevHome;
     fs.rmSync(root, { recursive: true, force: true });

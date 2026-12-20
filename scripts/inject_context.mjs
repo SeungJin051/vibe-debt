@@ -58,10 +58,24 @@ export function buildSessionInjection(payload = {}, overrides = {}) {
   }
 
   const guardrails = [];
+  const draftNotes = [];
+  const preloadedNotes = [];
+  let verifiedCount = 0;
+
   for (const notePath of noteFiles) {
     const raw = fs.readFileSync(notePath, 'utf8');
-    const { body } = parseFrontmatter(raw);
-    const title = extractTitle(body, path.basename(notePath, '.md'));
+    const { data, body } = parseFrontmatter(raw);
+    preloadedNotes.push({ notePath, data, body });
+    const slug = path.basename(notePath, '.md');
+    const title = extractTitle(body, slug);
+    const status = data.status === 'verified' ? 'verified' : 'draft';
+
+    if (status === 'verified') {
+      verifiedCount += 1;
+    } else {
+      draftNotes.push({ slug, title });
+    }
+
     const items = extractGuardrails(body);
     for (const item of items) {
       if (guardrails.length < MAX_GUARDRAILS) {
@@ -73,16 +87,16 @@ export function buildSessionInjection(payload = {}, overrides = {}) {
   let staleSummary = null;
   try {
     staleSummary = checkStale({
-      repoPath: ctx.repoRoot,
-      atlasDir: ctx.atlasDir,
-      repoSlug: ctx.repoSlug,
+      ctx,
+      preloadedNotes,
+      includeUnmapped: false,
     });
   } catch {
     staleSummary = null;
   }
 
   const lines = [
-    `[vibedebt] External Atlas active for "${ctx.repoSlug}" (${noteFiles.length} notes at ${ctx.repoAtlasDir}). Zero-footprint rule: never write vibedebt notes inside the repository.`,
+    `[vibedebt] External Atlas active for "${ctx.repoSlug}" (${noteFiles.length} notes, ${verifiedCount} verified / ${draftNotes.length} draft, lang=${ctx.language} at ${ctx.repoAtlasDir}). Zero-footprint rule: never write vibedebt notes inside the repository.`,
   ];
 
   if (guardrails.length > 0) {
@@ -90,6 +104,16 @@ export function buildSessionInjection(payload = {}, overrides = {}) {
     for (const g of guardrails) {
       lines.push(`- [${g.source}] ${g.rule}`);
     }
+  }
+
+  if (draftNotes.length > 0) {
+    const sample = draftNotes
+      .slice(0, 4)
+      .map((n) => `${n.title} (${n.slug})`)
+      .join(', ');
+    lines.push(
+      `Unverified draft notes (${draftNotes.length}): ${sample}. Review atlas.html and run \`vibedebt verify <slug>\` once understood.`
+    );
   }
 
   if (staleSummary && staleSummary.staleCount > 0) {

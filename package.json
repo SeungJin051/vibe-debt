@@ -1,6 +1,6 @@
 {
   "name": "vibedebt",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Zero-footprint codebase atlas and comprehension-debt engine for AI coding agents. Plain Markdown source of truth + interactive single-file HTML viewer.",
   "type": "module",
   "license": "MIT",

@@ -8,6 +8,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { initRepoConfig, resolveRepoContext } from '../scripts/config.mjs';
 import { syncNote } from '../scripts/sync_note.mjs';
+import { verifyNote } from '../scripts/verify_note.mjs';
 import { checkStale } from '../scripts/check_stale.mjs';
 import { buildAtlasHtml, loadAtlasDataset } from '../scripts/build_html.mjs';
 
@@ -42,16 +43,18 @@ function readStdinSync() {
 }
 
 function printHelp() {
-  console.log(`vibedebt v0.1.0 — Zero-footprint codebase atlas for AI coding agents
+  console.log(`vibedebt v0.2.0 — Zero-footprint codebase atlas for AI coding agents
 
 Usage:
-  vibedebt init [--repo <dir>] [--atlas <dir>] [--slug <name>]
+  vibedebt init [--repo <dir>] [--atlas <dir>] [--slug <name>] [--lang <en|ko>]
   vibedebt status [--repo <dir>] [--atlas <dir>]
   vibedebt stale [--repo <dir>] [--atlas <dir>]
   vibedebt sync-note --type <architecture|flow|module|concept> --title <title>
                      [--slug <slug>] [--layer <fe,be,boundary>] [--source-files <a,b>]
-                     [--tags <t1,t2>] [--body-file <file>] [--no-html]
-  vibedebt build [--repo <dir>] [--atlas <dir>] [--repo-slug <slug>] [--out <file>]
+                     [--tags <t1,t2>] [--status <draft|verified>] [--lang <en|ko>]
+                     [--body-file <file>] [--no-html]
+  vibedebt verify [<slug-or-title> | --all] [--unverify] [--include-concepts] [--no-html]
+  vibedebt build [--repo <dir>] [--atlas <dir>] [--repo-slug <slug>] [--lang <en|ko>] [--out <file>]
   vibedebt recall [--repo <dir>] [--query <keyword>]
 `);
 }
@@ -70,6 +73,7 @@ try {
       repoPath: args.repo || process.cwd(),
       atlasDir: args.atlas || args.vault || '',
       slug: args.slug || '',
+      language: args.lang || args.language || '',
       allowInsideRepo: Boolean(args['allow-inside-repo']),
     });
     console.log(JSON.stringify(res, null, 2));
@@ -95,12 +99,14 @@ try {
       repoPath: args.repo || process.cwd(),
       atlasDir: args.atlas || args.vault || '',
       repoSlug: args['repo-slug'] || '',
+      language: args.lang || args.language || '',
       type: args.type,
       slug: args.slug || '',
       title: args.title || '',
       layer: splitCsv(args.layer),
       sourceFiles: splitCsv(args['source-files']),
       tags: splitCsv(args.tags),
+      status: typeof args.status === 'string' ? args.status : '',
       autoContent,
       allowMissingFiles: Boolean(args['allow-missing-files']),
       allowInsideRepo: Boolean(args['allow-inside-repo']),
@@ -112,15 +118,39 @@ try {
         repoPath: args.repo || process.cwd(),
         atlasDir: args.atlas || args.vault || '',
         repoSlug: syncRes.repoSlug,
+        language: args.lang || args.language || '',
       });
     }
 
     console.log(JSON.stringify({ ...syncRes, atlasHtml: htmlRes?.outputPath || null }, null, 2));
+  } else if (cmd === 'verify') {
+    const verifyRes = verifyNote({
+      repoPath: args.repo || process.cwd(),
+      atlasDir: args.atlas || args.vault || '',
+      repoSlug: args['repo-slug'] || '',
+      target: args.target || args._[1] || '',
+      all: Boolean(args.all),
+      includeConcepts: Boolean(args['include-concepts']),
+      unverify: Boolean(args.unverify || args.draft),
+    });
+
+    let htmlRes = null;
+    if (!args['no-html']) {
+      htmlRes = buildAtlasHtml({
+        repoPath: args.repo || process.cwd(),
+        atlasDir: args.atlas || args.vault || '',
+        repoSlug: verifyRes.repoSlug,
+        language: args.lang || args.language || '',
+      });
+    }
+
+    console.log(JSON.stringify({ ...verifyRes, atlasHtml: htmlRes?.outputPath || null }, null, 2));
   } else if (cmd === 'build') {
     const res = buildAtlasHtml({
       repoPath: args.repo || process.cwd(),
       atlasDir: args.atlas || args.vault || '',
       repoSlug: args['repo-slug'] || '',
+      language: args.lang || args.language || '',
       outputPath: args.out || '',
       skipStale: Boolean(args['skip-stale']),
     });
@@ -153,6 +183,7 @@ try {
           matchedCount: matched.length,
           notes: matched.map((n) => ({
             type: n.type,
+            status: n.status,
             title: n.title,
             relPath: n.relPath,
             layers: n.layers,

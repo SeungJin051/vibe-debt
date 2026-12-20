@@ -62,6 +62,10 @@ test('checkStale detects modified working tree files, committed changes, deleted
     assert.deepEqual(dirty.staleNotes[0].changedFiles, ['src/a.ts']);
     assert.ok(dirty.unmappedChangedFiles.includes('src/c.ts'));
 
+    const fastDirty = checkStale({ repoPath: repoDir, includeUnmapped: false });
+    assert.equal(fastDirty.staleCount, 1);
+    assert.deepEqual(fastDirty.unmappedChangedFiles, []);
+
     // Commit change to a.ts and delete b.ts
     fs.unlinkSync(path.join(repoDir, 'src', 'b.ts'));
     execFileSync('git', ['add', '-A'], { cwd: repoDir });

@@ -21,7 +21,7 @@ interactive `atlas.html`).
 3. **Read-only exploration first**: Explore the codebase in read-only mode (if your harness supports a read-only research subagent, delegate code tracing there so you do not clutter the main coding context or accidentally edit repo files).
 4. **Anti-slop prose**: Ban filler sentences ("This module robustly orchestrates..."). Every section must be dense, verifiable, and grounded in real `path/to/file:line` coordinates, concrete arrows, and exact failure modes.
 5. **Prove every anchor**: Every entry in `--source-files` must exist on disk. `sync-note` enforces this and fails if a path is fabricated.
-6. **Language**: Default to English. If the user writes in another language (e.g., Korean) and asks for notes in that language, write the note prose in that language while keeping frontmatter keys and `## Guardrails` headings intact.
+6. **Language (`en` | `ko`)**: Respect the repo's configured `language` (shown as `lang=en` or `lang=ko` on `SessionStart`) or match the user's prompt language. Pass `--lang <en|ko>` to `init`, `sync-note`, and `build` when appropriate, while keeping YAML frontmatter keys (`vibedebt_type`, `status`, `source_files`, etc.) and `## Guardrails` headings intact.
 
 ## Procedure
 
@@ -35,7 +35,7 @@ node <plugin_root>/bin/vibedebt.mjs status --repo <repo_root>
 If `configured` is `false`, initialize it (never inside `<repo_root>`):
 
 ```bash
-node <plugin_root>/bin/vibedebt.mjs init --repo <repo_root>
+node <plugin_root>/bin/vibedebt.mjs init --repo <repo_root> [--lang en|ko]
 ```
 
 ### 2. Trace the requested domain or feature (Read-Only)
@@ -77,7 +77,8 @@ node <plugin_root>/bin/vibedebt.mjs build --repo <repo_root>
 
 ### 5. Hand off concisely
 Report:
-- Created/updated note paths (external Atlas paths)
+- Created/updated note paths (external Atlas paths; newly mapped or modified notes start as `status: draft`)
 - Any remaining unresolved `[[Wikilinks]]` (should be zero)
 - The generated `atlas.html` path so the user can open and explore the interactive map
+- Remind the user they can mark reviewed notes owned with `vibedebt verify <slug>` (no quizzes required)
 - Suggest 1-2 short bullet lines the user may want to add under `## Guardrails` if you spotted legacy traps during tracing.

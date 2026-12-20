@@ -42,29 +42,49 @@ export function checkStale({
   atlasDir = '',
   repoSlug = '',
   recentCommitWindow = 5,
+  includeUnmapped = true,
+  ctx: providedCtx = null,
+  preloadedNotes = null,
 } = {}) {
-  const ctx = resolveRepoContext(repoPath, {
-    atlasDir: atlasDir || undefined,
-    repoSlug: repoSlug || undefined,
-  });
+  const ctx =
+    providedCtx ||
+    resolveRepoContext(repoPath, {
+      atlasDir: atlasDir || undefined,
+      repoSlug: repoSlug || undefined,
+    });
 
   const headCommit = getHeadShortSha(ctx.repoRoot);
   const workingTreeFiles = new Set(getWorkingTreeChangedFiles(ctx.repoRoot));
-  const recentFiles = new Set([
-    ...workingTreeFiles,
-    ...getRecentlyCommittedFiles(ctx.repoRoot, recentCommitWindow),
-  ]);
+  const recentFiles = includeUnmapped
+    ? new Set([
+        ...workingTreeFiles,
+        ...getRecentlyCommittedFiles(ctx.repoRoot, recentCommitWindow),
+      ])
+    : new Set();
 
-  const noteFiles = collectRepoNotes(ctx.repoAtlasDir);
+  const entries = preloadedNotes
+    ? preloadedNotes
+    : collectRepoNotes(ctx.repoAtlasDir).map((notePath) => {
+        const raw = fs.readFileSync(notePath, 'utf8');
+        const { data, body } = parseFrontmatter(raw);
+        return { notePath, data, body };
+      });
+
   const diffCache = new Map();
+  const existsCache = new Map();
   const mappedFiles = new Set();
+
+  const fileExists = (relFile) => {
+    if (!existsCache.has(relFile)) {
+      existsCache.set(relFile, fs.existsSync(path.join(ctx.repoRoot, relFile)));
+    }
+    return existsCache.get(relFile);
+  };
 
   const staleNotes = [];
   const freshNotes = [];
 
-  for (const notePath of noteFiles) {
-    const raw = fs.readFileSync(notePath, 'utf8');
-    const { data, body } = parseFrontmatter(raw);
+  for (const { notePath, data, body } of entries) {
     const relNotePath = path.relative(ctx.repoAtlasDir, notePath).replace(/\\/g, '/');
     const title = extractTitle(body, path.basename(notePath, '.md'));
     const sourceFiles = Array.isArray(data.source_files) ? data.source_files : [];
@@ -74,9 +94,7 @@ export function checkStale({
       mappedFiles.add(file);
     }
 
-    const missingFiles = sourceFiles.filter(
-      (relFile) => !fs.existsSync(path.join(ctx.repoRoot, relFile))
-    );
+    const missingFiles = sourceFiles.filter((relFile) => !fileExists(relFile));
 
     let committedChanges = [];
     let commitUnknown = false;
@@ -126,9 +144,9 @@ export function checkStale({
     }
   }
 
-  const unmappedChangedFiles = [...recentFiles]
-    .filter((file) => !mappedFiles.has(file) && fs.existsSync(path.join(ctx.repoRoot, file)))
-    .sort();
+  const unmappedChangedFiles = includeUnmapped
+    ? [...recentFiles].filter((file) => !mappedFiles.has(file) && fileExists(file)).sort()
+    : [];
 
   return {
     configured: ctx.configured,
@@ -136,7 +154,7 @@ export function checkStale({
     repoSlug: ctx.repoSlug,
     repoAtlasDir: ctx.repoAtlasDir,
     headCommit,
-    totalNotes: noteFiles.length,
+    totalNotes: entries.length,
     staleCount: staleNotes.length,
     staleNotes,
     freshNotes,

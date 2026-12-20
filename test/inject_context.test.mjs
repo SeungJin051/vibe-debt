@@ -51,6 +51,8 @@ test('inject_context returns empty object for unconfigured repo and valid Sessio
 
     const msg = res.injectSteps[0].systemMessage.systemMessage;
     assert.match(msg, /\[vibedebt\] External Atlas active for "hook-demo"/);
+    assert.match(msg, /0 verified \/ 1 draft/);
+    assert.match(msg, /Unverified draft notes \(1\)/);
     assert.match(msg, /Never bypass errorMapper\.ts/);
     assert.match(msg, /Stale Atlas notes \(1\)/);
 

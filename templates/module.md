@@ -1,5 +1,6 @@
 ---
 vibedebt_type: module
+status: draft
 repo: <org/repo>
 layer: [be]
 source_files:
