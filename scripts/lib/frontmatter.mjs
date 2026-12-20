@@ -99,6 +99,12 @@ const PREFERRED_KEY_ORDER = [
   'status',
   'repo',
   'layer',
+  'provider',
+  'engine',
+  'region',
+  'env',
+  'trigger',
+  'table_count',
   'source_files',
   'source_commit',
   'updated_at',
@@ -243,4 +249,128 @@ export function extractHumanSections(body) {
   const rawHuman = parts ? parts.after : '';
   const cleaned = rawHuman.replace(/<!--[\s\S]*?-->/g, '').trim();
   return cleaned;
+}
+
+function cleanCell(raw) {
+  return String(raw || '')
+    .replace(/`/g, '')
+    .replace(/\*\*/g, '')
+    .trim();
+}
+
+function parseMarkdownTables(markdown) {
+  const lines = String(markdown || '').replace(/\r\n/g, '\n').split('\n');
+  const tables = [];
+  let i = 0;
+
+  while (i < lines.length) {
+    const line = lines[i];
+    if (line.includes('|') && i + 1 < lines.length && /^\s*\|?[\s:-]+\|/.test(lines[i + 1])) {
+      const splitRow = (row) =>
+        row
+          .trim()
+          .replace(/^\|/, '')
+          .replace(/\|$/, '')
+          .split('|')
+          .map((c) => c.trim());
+      const headers = splitRow(line);
+      i += 2;
+      const rows = [];
+      while (i < lines.length && lines[i].includes('|') && lines[i].trim()) {
+        rows.push(splitRow(lines[i]));
+        i += 1;
+      }
+      tables.push({ headers, rows });
+      continue;
+    }
+    i += 1;
+  }
+
+  return tables;
+}
+
+/**
+ * Parse a `schema` note's Markdown table into structured tables + FK relationships for ERD rendering.
+ * Recognizes tables whose first header contains "Table" or "테이블".
+ */
+export function extractSchemaGraph(markdown) {
+  const mdTables = parseMarkdownTables(markdown);
+  const target = mdTables.find((t) => {
+    const first = (t.headers[0] || '').toLowerCase();
+    return first.includes('table') || first.includes('테이블') || first.includes('entity');
+  });
+
+  if (!target) {
+    return { tables: [], relations: [] };
+  }
+
+  const tables = [];
+  const relations = [];
+
+  for (const row of target.rows) {
+    const name = cleanCell(row[0]);
+    if (!name) continue;
+    const pk = cleanCell(row[1] || '');
+    const columnsRaw = cleanCell(row[2] || '');
+    const fkRaw = cleanCell(row[3] || '');
+
+    const columns = columnsRaw
+      ? columnsRaw
+          .split(',')
+          .map((c) => c.trim())
+          .filter((c) => c && c !== '-' && c !== '—')
+      : [];
+
+    const fks = [];
+    if (fkRaw && fkRaw !== '-' && fkRaw !== '—') {
+      const fkRegex = /([A-Za-z0-9_]+)\s*(?:->|→)\s*([A-Za-z0-9_]+)(?:\.([A-Za-z0-9_]+))?/g;
+      let m;
+      while ((m = fkRegex.exec(fkRaw)) !== null) {
+        const fk = {
+          column: m[1],
+          targetTable: m[2],
+          targetColumn: m[3] || 'id',
+        };
+        fks.push(fk);
+        relations.push({
+          fromTable: name,
+          fromColumn: fk.column,
+          toTable: fk.targetTable,
+          toColumn: fk.targetColumn,
+        });
+      }
+    }
+
+    tables.push({ name, pk, columns, fks });
+  }
+
+  return { tables, relations };
+}
+
+/**
+ * Parse a `pipeline` note's Markdown table into ordered CI/CD stages.
+ * Recognizes tables whose first header contains "Stage", "Job", "Step", or "단계".
+ */
+export function extractPipelineStages(markdown) {
+  const mdTables = parseMarkdownTables(markdown);
+  const target = mdTables.find((t) => {
+    const first = (t.headers[0] || '').toLowerCase();
+    return (
+      first.includes('stage') ||
+      first.includes('job') ||
+      first.includes('step') ||
+      first.includes('단계')
+    );
+  });
+
+  if (!target) return [];
+
+  return target.rows
+    .map((row) => ({
+      name: cleanCell(row[0]),
+      condition: cleanCell(row[1] || ''),
+      runs: cleanCell(row[2] || ''),
+      target: cleanCell(row[3] || ''),
+    }))
+    .filter((s) => Boolean(s.name));
 }

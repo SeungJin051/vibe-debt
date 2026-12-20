@@ -26,6 +26,7 @@ Resolves tool names against the cached capability table and dispatches requests 
 ## Relationships
 - **Callers**: [[gateway-http-boundary]], [[tools-call-flow]], [[session-init-flow]]
 - **Callees**: [[upstream-adapter]]
+- **Data**: [[postgres-gateway-db]]
 - **Concepts**: [[MCP Protocol]]
 <!-- vibedebt:auto:end -->
 

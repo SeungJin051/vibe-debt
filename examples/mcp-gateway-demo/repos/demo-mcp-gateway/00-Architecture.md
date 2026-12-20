@@ -25,6 +25,11 @@ tags: [architecture, mcp, gateway]
 - [[tools-call-flow]] — User action -> `POST /mcp` -> upstream tool invocation -> error normalization.
 - [[session-init-flow]] — Client handshake -> capability negotiation -> tool catalog cache.
 
+## Infra, Data & CI/CD
+- **Edge / Runtime**: [[edge-nginx-runtime]] terminates TLS at Nginx Ingress and runs EKS pods in `ap-northeast-2`.
+- **Database**: [[postgres-gateway-db]] stores 4 tenant & invocation tables (`organizations`, `users`, `mcp_servers`, `tool_invocations`).
+- **CI/CD**: [[github-actions-deploy]] runs lint, contract tests, Docker build, and rolling Helm deploy.
+
 ## Key Concepts
 - [[MCP Protocol]]
 - [[FE-BE Error Contract]]

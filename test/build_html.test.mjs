@@ -138,3 +138,109 @@ test('EN/KO language config persists, scaffolds Korean human sections, and compi
     fs.rmSync(root, { recursive: true, force: true });
   }
 });
+
+test('v0.3 infra, schema (ERD tables/FKs), and pipeline notes sync and compile cleanly', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'vibedebt-infra-test-'));
+  const repoDir = path.join(root, 'repo');
+  const atlasDir = path.join(root, 'atlas');
+  const homeDir = path.join(root, 'home');
+  const prevHome = process.env.VIBEDEBT_HOME;
+  process.env.VIBEDEBT_HOME = homeDir;
+
+  try {
+    fs.mkdirSync(path.join(repoDir, 'deploy'), { recursive: true });
+    fs.mkdirSync(path.join(repoDir, '.github', 'workflows'), { recursive: true });
+    fs.writeFileSync(path.join(repoDir, 'deploy', 'nginx.conf'), 'server { listen 80; }\n');
+    fs.writeFileSync(path.join(repoDir, 'deploy', 'schema.sql'), 'CREATE TABLE users (id uuid);\n');
+    fs.writeFileSync(path.join(repoDir, '.github', 'workflows', 'deploy.yml'), 'name: deploy\n');
+
+    execFileSync('git', ['init', '-b', 'main'], { cwd: repoDir });
+    execFileSync('git', ['config', 'user.email', 'test@example.com'], { cwd: repoDir });
+    execFileSync('git', ['config', 'user.name', 'Test User'], { cwd: repoDir });
+    execFileSync('git', ['add', '.'], { cwd: repoDir });
+    execFileSync('git', ['commit', '-m', 'init'], { cwd: repoDir });
+
+    initRepoConfig({ repoPath: repoDir, atlasDir, slug: 'infra-demo' });
+
+    const infraRes = syncNote({
+      repoPath: repoDir,
+      type: 'infra',
+      slug: 'edge-nginx',
+      title: 'Infra: Edge Nginx',
+      provider: 'nginx / eks',
+      region: 'ap-northeast-2',
+      env: 'prod',
+      sourceFiles: ['deploy/nginx.conf'],
+      autoContent: '## Topology\nProxies traffic in ap-northeast-2.',
+    });
+    assert.match(infraRes.notePath, /\/infra\/edge-nginx\.md$/);
+
+    const schemaRes = syncNote({
+      repoPath: repoDir,
+      type: 'schema',
+      slug: 'main-pg',
+      title: 'Schema: Main Postgres',
+      engine: 'postgresql-16',
+      region: 'ap-northeast-2',
+      env: 'prod',
+      sourceFiles: ['deploy/schema.sql'],
+      autoContent: [
+        '## Tables',
+        '| Table | PK | Key Columns | Relations (FK) |',
+        '|---|---|---|---|',
+        '| `orgs` | `id (uuid)` | `slug`, `region` | — |',
+        '| `users` | `id (uuid)` | `org_id`, `email` | `org_id -> orgs.id` |',
+      ].join('\n'),
+    });
+    assert.match(schemaRes.notePath, /\/schemas\/main-pg\.md$/);
+
+    const pipeRes = syncNote({
+      repoPath: repoDir,
+      type: 'pipeline',
+      slug: 'ci-deploy',
+      title: 'Pipeline: CI Deploy',
+      provider: 'github-actions',
+      region: 'ap-northeast-2',
+      trigger: 'push(main)',
+      sourceFiles: ['.github/workflows/deploy.yml'],
+      autoContent: [
+        '## Stages',
+        '| Stage | Condition | Runs / Tools | Target |',
+        '|---|---|---|---|',
+        '| `Test` | `PR, push` | `npm test` | `ubuntu-latest` |',
+        '| `Deploy` | `push(main)` | `helm upgrade` -> [[edge-nginx]] | `ap-northeast-2` |',
+      ].join('\n'),
+    });
+    assert.match(pipeRes.notePath, /\/pipelines\/ci-deploy\.md$/);
+    assert.deepEqual(pipeRes.unresolvedLinks, []);
+
+    const dataset = loadAtlasDataset({ repoPath: repoDir });
+    assert.equal(dataset.stats.infra, 1);
+    assert.equal(dataset.stats.schemas, 1);
+    assert.equal(dataset.stats.pipelines, 1);
+    assert.equal(dataset.stats.tables, 2);
+
+    const schemaNode = dataset.nodes.find((n) => n.type === 'schema');
+    assert.equal(schemaNode.tableCount, 2);
+    assert.equal(schemaNode.schemaGraph.relations.length, 1);
+    assert.deepEqual(schemaNode.schemaGraph.relations[0], {
+      fromTable: 'users',
+      fromColumn: 'org_id',
+      toTable: 'orgs',
+      toColumn: 'id',
+    });
+
+    const pipeNode = dataset.nodes.find((n) => n.type === 'pipeline');
+    assert.equal(pipeNode.pipelineStages.length, 2);
+    assert.equal(pipeNode.pipelineStages[1].name, 'Deploy');
+
+    const built = buildAtlasHtml({ repoPath: repoDir });
+    const html = fs.readFileSync(built.outputPath, 'utf8');
+    assert.match(html, /id="tabInfra"/);
+    const scripts = [...html.matchAll(/<script(?:\s+[^>]*)?>([\s\S]*?)<\/script>/g)];
+    assert.doesNotThrow(() => new Function(scripts[1][1]));
+  } finally {
+    process.env.VIBEDEBT_HOME = prevHome;
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});

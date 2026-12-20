@@ -111,6 +111,9 @@ export function initRepoConfig({
   const repoAtlasDir = path.join(resolvedAtlas, 'repos', repoSlug);
   fs.mkdirSync(path.join(repoAtlasDir, 'flows'), { recursive: true });
   fs.mkdirSync(path.join(repoAtlasDir, 'modules'), { recursive: true });
+  fs.mkdirSync(path.join(repoAtlasDir, 'infra'), { recursive: true });
+  fs.mkdirSync(path.join(repoAtlasDir, 'schemas'), { recursive: true });
+  fs.mkdirSync(path.join(repoAtlasDir, 'pipelines'), { recursive: true });
   fs.mkdirSync(path.join(resolvedAtlas, 'concepts'), { recursive: true });
 
   return {

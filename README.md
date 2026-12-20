@@ -37,6 +37,9 @@ They complement each other: the faster agents ship code, the more valuable an ex
 │       ├── 00-Architecture.md           # System boundaries & entry points
 │       ├── flows/                       # End-to-end execution flows (5-15 per repo)
 │       ├── modules/                     # Logical modules & boundaries (10-20 per repo)
+│       ├── infra/                       # Edge/Nginx, Docker/K8s, Terraform, regions
+│       ├── schemas/                     # DB tables, PK/FK relationships (interactive ERD)
+│       ├── pipelines/                   # CI/CD workflows & stage tracks
 │       └── atlas.html                   # Single-file interactive viewer (zero CDN, offline)
 └── concepts/                            # Evergreen tech concepts that outlive any job/repo
     ├── MCP Protocol.md
@@ -50,6 +53,7 @@ They complement each other: the faster agents ship code, the more valuable an ex
 * **Human notes are sacred**: Updates ONLY frontmatter and content between `<!-- vibedebt:auto:start -->` and `<!-- vibedebt:auto:end -->`. Refuses to overwrite if markers are broken.
 * **Git-backed staleness**: `check_stale.mjs` compares `source_files` + `source_commit` against `git diff` and working tree edits so you only refresh drifted notes.
 * **Draft → Verified comprehension debt tracking**: Newly mapped or updated notes start as `status: draft` (shown with dashed borders and a debt counter in `atlas.html`). Once you review a node, run `vibedebt verify <slug>` to mark it owned — no quizzes required.
+* **Declarative Infra, DB ERD & CI/CD**: Map Nginx/Docker/K8s/Terraform regions (`infra`), DB table counts & FK relationships into an interactive SVG ERD (`schema`), and CI/CD stage tracks (`pipeline`) via `vibedebt-infra` — with strict secret redaction.
 * **Closed-loop legacy defense**: Bullet points you write under `## Guardrails` are automatically injected on `SessionStart` (`hooks.json`) so future agent sessions stop copying legacy traps.
 * **EN / KO i18n**: Configure per-repo defaults with `--lang en|ko` and switch the `atlas.html` interface live between English and Korean with a single click.
 
@@ -75,7 +79,7 @@ npm run demo
 # Builds examples/mcp-gateway-demo/repos/demo-mcp-gateway/atlas.html
 ```
 
-Open `examples/mcp-gateway-demo/repos/demo-mcp-gateway/atlas.html` in any browser to explore the monochrome dark-first ontology graph (pan/zoom/drag/`▶ Trace`), responsive vertical lanes, protocol-to-code map, Draft vs. Verified debt progress, concept backlinks, and legacy guardrails.
+Open `examples/mcp-gateway-demo/repos/demo-mcp-gateway/atlas.html` in any browser to explore the 5-lane monochrome dark-first ontology graph (pan/zoom/drag/`▶ Trace`), interactive **Infra & DB** tab (Nginx/EKS `ap-northeast-2`, PostgreSQL 4-table SVG ERD, GitHub Actions CI/CD stage track), Draft vs. Verified debt progress, concept backlinks, and legacy guardrails.
 
 ### 3. Use in your daily workflow (zero quizzes, zero flow interruption)
 
@@ -84,6 +88,7 @@ Open `examples/mcp-gateway-demo/repos/demo-mcp-gateway/atlas.html` in any browse
 | **Session start** | *(Automatic via `SessionStart` hook)* | Injects your personal `## Guardrails` + unverified draft & stale counts |
 | **Before a ticket** | *"Recall my vibedebt map for MCP gateway"* (`vibedebt-recall`) | Loads flows, FE-BE contracts, and legacy traps before coding |
 | **After building** | *"Map how tools/call flows end-to-end"* (`vibedebt-map`) | Traces code read-only, writes external Markdown (`status: draft`), compiles `atlas.html` |
+| **Infra & DB scan** | *"Map Nginx, DB tables, regions, and CI/CD"* (`vibedebt-infra`) | Scans declarative IaC/schema/workflow configs into `infra` / `schema` / `pipeline` notes |
 | **30s PR review** | `vibedebt verify tools-call-flow` | Marks reviewed nodes `verified` without touching a byte of your notes |
 | **After code edits** | *"Sync my vibedebt atlas"* (`vibedebt-sync`) | Checks `git diff`, refreshes only stale nodes (reopening changed ones as `draft`) |
 

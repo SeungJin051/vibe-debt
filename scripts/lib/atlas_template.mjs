@@ -563,6 +563,128 @@ export function renderAtlasHtml(dataset) {
   .list-row p { margin: 0; font-size: 12.5px; color: var(--ink-2); line-height: 1.5; }
   .row-meta { font-family: var(--font-mono); font-size: 12px; color: var(--ink-3); white-space: nowrap; padding-top: 2px; }
 
+  /* Infra, ERD & CI/CD Workspace */
+  .infra-workspace { display: flex; flex-direction: column; gap: 28px; max-width: 960px; }
+  .infra-section { display: flex; flex-direction: column; gap: 12px; animation: panel-enter 0.2s ease both; }
+  .infra-section-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 12px;
+    padding-bottom: 8px;
+    border-bottom: 1px solid var(--line);
+  }
+  .infra-section-title { font-family: var(--font-mono); font-size: 12px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--ink-2); }
+  .infra-section-stat { font-family: var(--font-mono); font-size: 12px; color: var(--ink-3); }
+
+  .infra-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 10px; }
+  .infra-card {
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: 7px;
+    padding: 14px 16px;
+    cursor: pointer;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    transition: border-color 0.14s ease, background 0.14s ease, transform 0.14s ease;
+  }
+  .infra-card.draft { border-style: dashed; border-color: var(--line-strong); }
+  .infra-card:hover { background: var(--surface-hover); border-color: var(--line-strong); transform: translateY(-1px); }
+  .infra-card.selected { background: var(--surface-active); border-color: var(--line-focus); border-style: solid; }
+  .infra-card-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .infra-card-title { font-size: 14px; font-weight: 600; letter-spacing: -0.015em; color: var(--ink); }
+  .infra-card-meta { font-family: var(--font-mono); font-size: 12px; color: var(--ink-3); display: flex; flex-wrap: wrap; gap: 8px; }
+  .infra-card-desc { font-size: 12.5px; color: var(--ink-2); line-height: 1.5; margin: 0; }
+
+  /* Interactive SVG ERD Panel */
+  .erd-panel {
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: 7px;
+    overflow: hidden;
+    transition: border-color 0.14s ease;
+  }
+  .erd-panel.selected { border-color: var(--line-focus); }
+  .erd-panel-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+    padding: 12px 16px;
+    border-bottom: 1px solid var(--line);
+    cursor: pointer;
+    transition: background 0.12s ease;
+  }
+  .erd-panel-head:hover { background: var(--surface-hover); }
+  .erd-panel-title { font-size: 14px; font-weight: 600; color: var(--ink); letter-spacing: -0.015em; display: flex; align-items: center; gap: 8px; }
+  .erd-panel-meta { font-family: var(--font-mono); font-size: 12px; color: var(--ink-3); }
+  .erd-canvas-wrap { overflow-x: auto; padding: 14px; background: var(--bg-subtle); }
+  svg.erd-svg { display: block; height: auto; }
+  .erd-table { cursor: pointer; transition: opacity 0.2s ease; }
+  .erd-table.dim { opacity: 0.22; }
+  .erd-table rect.erd-box { fill: var(--surface); stroke: var(--line-strong); stroke-width: 1; rx: 6; transition: stroke 0.15s ease; }
+  .erd-table.hi rect.erd-box, .erd-table:hover rect.erd-box { stroke: var(--line-focus); stroke-width: 1.4; }
+  .erd-table-head { fill: var(--surface-active); }
+  .erd-table-name { fill: var(--ink); font-family: var(--font-mono); font-size: 12px; font-weight: 600; }
+  .erd-col-text { fill: var(--ink-2); font-family: var(--font-mono); font-size: 11px; }
+  .erd-col-key { fill: var(--ink); font-family: var(--font-mono); font-size: 10.5px; font-weight: 600; }
+  .erd-edge { fill: none; stroke: var(--edge-mid); stroke-width: 1.15; opacity: 0.6; transition: opacity 0.2s ease, stroke 0.2s ease, stroke-width 0.2s ease; }
+  .erd-edge.hi { stroke: var(--edge-active); stroke-width: 1.7; opacity: 0.95; }
+  .erd-edge.dim { opacity: 0.1; }
+  .erd-edge-label { fill: var(--ink-3); font-family: var(--font-mono); font-size: 10px; text-anchor: middle; opacity: 0; pointer-events: none; transition: opacity 0.18s ease; }
+  .erd-edge-label.hi { opacity: 0.95; }
+  .erd-footer { padding: 10px 16px; border-top: 1px solid var(--line); display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-family: var(--font-mono); font-size: 12px; color: var(--ink-3); }
+
+  /* CI/CD Pipeline Stage Track */
+  .pipeline-panel {
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: 7px;
+    padding: 14px 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    cursor: pointer;
+    transition: border-color 0.14s ease, background 0.14s ease;
+  }
+  .pipeline-panel:hover { border-color: var(--line-strong); }
+  .pipeline-panel.selected { border-color: var(--line-focus); background: var(--surface-hover); }
+  .pipeline-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+  .pipeline-track { display: flex; align-items: stretch; gap: 8px; overflow-x: auto; padding-bottom: 4px; }
+  .pipeline-stage {
+    flex: 1 0 165px;
+    background: var(--bg-subtle);
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    padding: 10px 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .pipeline-stage-idx { font-family: var(--font-mono); font-size: 10.5px; color: var(--ink-3); }
+  .pipeline-stage-name { font-size: 13px; font-weight: 600; color: var(--ink); letter-spacing: -0.01em; }
+  .pipeline-stage-runs { font-family: var(--font-mono); font-size: 11.5px; color: var(--ink-2); word-break: break-word; }
+  .pipeline-stage-target { font-family: var(--font-mono); font-size: 11px; color: var(--ink-3); margin-top: auto; padding-top: 4px; }
+  .pipeline-arrow { display: flex; align-items: center; color: var(--ink-4); font-family: var(--font-mono); font-size: 13px; flex-shrink: 0; user-select: none; }
+
+  .meta-kv-row {
+    margin-top: 14px;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px 16px;
+    padding: 10px 12px;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    font-family: var(--font-mono);
+    font-size: 12px;
+  }
+  .meta-kv-item { display: inline-flex; gap: 6px; align-items: baseline; }
+  .meta-kv-key { color: var(--ink-3); }
+  .meta-kv-val { color: var(--ink); }
+
   /* Drawer & Inspector */
   .drawer-backdrop { display: none; position: fixed; inset: 0; background: var(--backdrop); z-index: 30; }
   .inspector { border-left: 1px solid var(--line); background: var(--bg); overflow-y: auto; padding: 22px 26px 40px; min-width: 0; }
@@ -717,6 +839,7 @@ export function renderAtlasHtml(dataset) {
     <nav class="nav-tabs" aria-label="Atlas Views">
       <button class="nav-tab active" data-tab="graph" id="tabGraph">Map</button>
       <button class="nav-tab" data-tab="flows" id="tabFlows">Flows</button>
+      <button class="nav-tab" data-tab="infra" id="tabInfra">Infra &amp; DB</button>
       <button class="nav-tab" data-tab="concepts" id="tabConcepts">Concepts</button>
     </nav>
 
@@ -758,6 +881,9 @@ export function renderAtlasHtml(dataset) {
   const archNode = DATA.nodes.find((n) => n.type === 'architecture') || null;
   const keyLookup = new Map();
   const rawEdgeSet = new Set(DATA.edges.map((e) => e.source + '->' + e.target));
+  const hasInfraNodes = DATA.nodes.some(
+    (n) => n.type === 'infra' || n.type === 'schema' || n.type === 'pipeline'
+  );
 
   for (const n of DATA.nodes) {
     keyLookup.set(n.slug.toLowerCase(), n.id);
@@ -769,9 +895,11 @@ export function renderAtlasHtml(dataset) {
     en: {
       tabMap: 'Map',
       tabFlows: 'Flows',
+      tabInfra: 'Infra & DB',
       tabConcepts: 'Concepts',
       searchPlaceholder: 'Search atlas...',
       filterAll: 'All',
+      filterInfra: 'Infra',
       filterDraft: 'Draft',
       filterVerified: 'Verified',
       filterStale: 'Stale',
@@ -779,11 +907,15 @@ export function renderAtlasHtml(dataset) {
       layoutGraph: 'Graph',
       legendVerified: 'verified',
       legendDraft: 'draft',
-      lanes: ['Client / FE', 'Flows & Boundary', 'Core / BE', 'Concepts'],
+      lanes4: ['Client / FE', 'Flows & Boundary', 'Core / BE', 'Concepts'],
+      lanes5: ['Client / FE', 'Flows & Boundary', 'Core / BE', 'Infra & Data', 'Concepts'],
       relImplements: 'implements',
       relTouches: 'touches',
       relRequests: 'requests',
       relRoutes: 'routes',
+      relQueries: 'queries',
+      relDeploys: 'deploys',
+      relRunsOn: 'runs on',
       relCalls: 'calls',
       traceBtn: '▶ Trace',
       fitBtn: 'Fit',
@@ -791,10 +923,25 @@ export function renderAtlasHtml(dataset) {
       filesUnit: 'files',
       refsUnit: 'refs',
       guardrailUnit: 'guardrail',
+      tablesUnit: 'tables',
+      fksUnit: 'FKs',
+      stagesUnit: 'stages',
       emptyNodes: 'No nodes match the current filter.',
       emptyFlow: 'No flow notes match the current filter.',
       emptyConcept: 'No concept notes match the current filter.',
+      emptyInfra: 'No infra, schema, or pipeline notes yet. Run the vibedebt-infra skill to scan Nginx, DB schemas, Docker/K8s, and CI/CD configs.',
       emptyInspector: 'Select a node to inspect flows, code anchors, and guardrails.',
+      infraRuntimeTitle: 'Runtime, Edge & Regions',
+      infraSchemaTitle: 'Database Schemas & Table ERD',
+      infraPipelineTitle: 'CI/CD Pipelines',
+      erdUsedBy: 'Accessed by',
+      erdHoverHint: 'Hover a table to trace FK relations',
+      metaProvider: 'provider',
+      metaEngine: 'engine',
+      metaRegion: 'region',
+      metaEnv: 'env',
+      metaTrigger: 'trigger',
+      metaTables: 'tables',
       statusVerified: 'verified',
       statusDraft: 'draft',
       statusStale: 'stale',
@@ -828,9 +975,11 @@ export function renderAtlasHtml(dataset) {
     ko: {
       tabMap: '지도',
       tabFlows: '플로우',
+      tabInfra: '인프라 · DB',
       tabConcepts: '개념',
       searchPlaceholder: '아틀라스 검색...',
       filterAll: '전체',
+      filterInfra: '인프라',
       filterDraft: '초안',
       filterVerified: '확인됨',
       filterStale: '변경됨',
@@ -838,11 +987,15 @@ export function renderAtlasHtml(dataset) {
       layoutGraph: '그래프',
       legendVerified: '확인됨',
       legendDraft: '초안',
-      lanes: ['클라이언트 / FE', '플로우 · 경계', '코어 / BE', '개념'],
+      lanes4: ['클라이언트 / FE', '플로우 · 경계', '코어 / BE', '개념'],
+      lanes5: ['클라이언트 / FE', '플로우 · 경계', '코어 / BE', '인프라 · 데이터', '개념'],
       relImplements: '구현',
       relTouches: '경유',
       relRequests: '요청',
       relRoutes: '라우팅',
+      relQueries: '조회',
+      relDeploys: '배포',
+      relRunsOn: '실행',
       relCalls: '호출',
       traceBtn: '▶ 추적',
       fitBtn: '맞춤',
@@ -850,10 +1003,25 @@ export function renderAtlasHtml(dataset) {
       filesUnit: '파일',
       refsUnit: '참조',
       guardrailUnit: '가드레일',
+      tablesUnit: '테이블',
+      fksUnit: 'FK',
+      stagesUnit: '단계',
       emptyNodes: '조건에 맞는 노드가 없습니다.',
       emptyFlow: '조건에 맞는 플로우 노트가 없습니다.',
       emptyConcept: '조건에 맞는 개념 노트가 없습니다.',
+      emptyInfra: '아직 매핑된 인프라·DB·파이프라인 노트가 없습니다. vibedebt-infra 스킬로 Nginx, DB 스키마, Docker/K8s, CI/CD 설정을 스캔해 보세요.',
       emptyInspector: '노드를 선택해 실행 흐름, 코드 앵커, 가드레일을 확인하세요.',
+      infraRuntimeTitle: '런타임 · 엣지 · 리전',
+      infraSchemaTitle: 'DB 스키마 · 테이블 ERD',
+      infraPipelineTitle: 'CI/CD 파이프라인',
+      erdUsedBy: '접근 모듈',
+      erdHoverHint: '테이블에 마우스를 올려 FK 관계 추적',
+      metaProvider: '프로바이더',
+      metaEngine: '엔진',
+      metaRegion: '리전',
+      metaEnv: '환경',
+      metaTrigger: '트리거',
+      metaTables: '테이블 수',
       statusVerified: '확인됨',
       statusDraft: '초안',
       statusStale: '변경됨',
@@ -919,6 +1087,10 @@ export function renderAtlasHtml(dataset) {
     return dict[key] !== undefined ? dict[key] : I18N.en[key];
   }
 
+  function currentLaneNames() {
+    return hasInfraNodes ? t('lanes5') : t('lanes4');
+  }
+
   // Persistent spatial ontology coordinates + smooth camera state + indexed SVG DOM cache
   const nodePos = new Map();
   const cam = { x: 0, y: 0, scale: 1, targetX: 0, targetY: 0, targetScale: 1, initialized: false };
@@ -951,8 +1123,13 @@ export function renderAtlasHtml(dataset) {
       .replace(/"/g, '&quot;');
   }
 
+  function isInfraType(type) {
+    return type === 'infra' || type === 'schema' || type === 'pipeline';
+  }
+
   function laneIndex(node) {
-    if (node.type === 'concept') return 3;
+    if (node.type === 'concept') return hasInfraNodes ? 4 : 3;
+    if (isInfraType(node.type)) return 3;
     if (node.type === 'flow') return 1;
     if (node.layers.includes('fe') && !node.layers.includes('be')) return 0;
     if (node.layers.includes('boundary')) return 1;
@@ -963,6 +1140,9 @@ export function renderAtlasHtml(dataset) {
     if (state.filter === 'stale' && !node.stale) return false;
     if (state.filter === 'draft' && node.status === 'verified') return false;
     if (state.filter === 'verified' && node.status !== 'verified') return false;
+    if (state.filter === 'infra' && !isInfraType(node.type) && !node.layers.includes('infra')) {
+      return false;
+    }
     if (['fe', 'boundary', 'be'].includes(state.filter) && !node.layers.includes(state.filter)) {
       return false;
     }
@@ -972,6 +1152,10 @@ export function renderAtlasHtml(dataset) {
         node.title,
         node.slug,
         node.summary,
+        node.provider,
+        node.engine,
+        node.region,
+        node.env,
         ...node.tags,
         ...node.sourceFiles,
         ...node.guardrails,
@@ -984,6 +1168,9 @@ export function renderAtlasHtml(dataset) {
   function edgeRelationLabel(srcNode, tgtNode) {
     if (!srcNode || !tgtNode) return '';
     if (tgtNode.type === 'concept') return t('relImplements');
+    if (tgtNode.type === 'schema') return t('relQueries');
+    if (srcNode.type === 'pipeline' && (tgtNode.type === 'infra' || tgtNode.type === 'module')) return t('relDeploys');
+    if (tgtNode.type === 'infra') return t('relRunsOn');
     if (srcNode.type === 'flow') return t('relTouches');
     if (srcNode.layers.includes('fe') && tgtNode.layers.includes('boundary')) return t('relRequests');
     if (srcNode.layers.includes('boundary') && tgtNode.layers.includes('be')) return t('relRoutes');
@@ -1022,7 +1209,8 @@ export function renderAtlasHtml(dataset) {
   }
 
   function computeLayout(visible) {
-    const lanes = [[], [], [], []];
+    const laneCount = hasInfraNodes ? 5 : 4;
+    const lanes = Array.from({ length: laneCount }, () => []);
     for (const n of visible) lanes[laneIndex(n)].push(n);
 
     lanes.forEach((laneNodes, col) => {
@@ -1038,7 +1226,7 @@ export function renderAtlasHtml(dataset) {
 
     const maxRows = Math.max(1, ...lanes.map((l) => l.length));
     return {
-      worldW: PAD_X * 2 + COL_W * 4 - (COL_W - NODE_W),
+      worldW: PAD_X * 2 + COL_W * laneCount - (COL_W - NODE_W),
       worldH: PAD_Y + maxRows * (NODE_H + GAP_Y) + 40,
     };
   }
@@ -1380,6 +1568,7 @@ export function renderAtlasHtml(dataset) {
 
     document.getElementById('tabGraph').textContent = t('tabMap');
     document.getElementById('tabFlows').textContent = t('tabFlows');
+    document.getElementById('tabInfra').textContent = t('tabInfra');
     document.getElementById('tabConcepts').textContent = t('tabConcepts');
 
     const searchEl = document.getElementById('searchInput');
@@ -1405,9 +1594,14 @@ export function renderAtlasHtml(dataset) {
       { id: 'fe', label: 'FE' },
       { id: 'boundary', label: 'Boundary' },
       { id: 'be', label: 'BE' },
-      { id: 'draft', label: t('filterDraft') + ' (' + DATA.stats.draft + ')' },
-      { id: 'verified', label: t('filterVerified') + ' (' + DATA.stats.verified + ')' },
     ];
+    if (hasInfraNodes) {
+      filters.push({ id: 'infra', label: t('filterInfra') });
+    }
+    filters.push(
+      { id: 'draft', label: t('filterDraft') + ' (' + DATA.stats.draft + ')' },
+      { id: 'verified', label: t('filterVerified') + ' (' + DATA.stats.verified + ')' }
+    );
     if (DATA.stats.stale > 0) {
       filters.push({ id: 'stale', label: t('filterStale') + ' (' + DATA.stats.stale + ')' });
     }
@@ -1451,9 +1645,24 @@ export function renderAtlasHtml(dataset) {
     }
   }
 
+  function compactNodeMeta(node) {
+    const parts = [node.type];
+    if (node.type === 'schema' && node.tableCount) {
+      parts.push(node.tableCount + ' ' + t('tablesUnit'));
+    } else if (node.type === 'pipeline' && node.pipelineStages && node.pipelineStages.length) {
+      parts.push(node.pipelineStages.length + ' ' + t('stagesUnit'));
+    } else if (node.region) {
+      parts.push(node.region);
+    } else if (node.sourceFiles.length) {
+      parts.push(node.sourceFiles.length + 'f');
+    }
+    if (node.guardrails.length) parts.push(node.guardrails.length + 'g');
+    return parts.join(' · ');
+  }
+
   function renderVerticalLanes(visible) {
-    const laneNames = t('lanes');
-    const lanes = [[], [], [], []];
+    const laneNames = currentLaneNames();
+    const lanes = Array.from({ length: laneNames.length }, () => []);
     for (const n of visible) lanes[laneIndex(n)].push(n);
 
     const groups = [];
@@ -1463,10 +1672,16 @@ export function renderAtlasHtml(dataset) {
       const cards = items.map((node) => {
         const isSelected = node.id === state.selectedId;
         const isDraft = node.status !== 'verified';
-        const displayTitle = node.title.replace(/^(Flow|Module|Architecture):\\s*/i, '').trim();
+        const displayTitle = node.title.replace(/^(Flow|Module|Architecture|Infra|Schema|Pipeline):\\s*/i, '').trim();
         const markerCls = node.stale ? 'stale' : isDraft ? 'draft' : '';
         const metaParts = [node.type];
-        if (node.sourceFiles.length) metaParts.push(node.sourceFiles.length + ' ' + t('filesUnit'));
+        if (node.type === 'schema' && node.tableCount) {
+          metaParts.push(node.tableCount + ' ' + t('tablesUnit'));
+        } else if (node.type === 'pipeline' && node.pipelineStages && node.pipelineStages.length) {
+          metaParts.push(node.pipelineStages.length + ' ' + t('stagesUnit'));
+        }
+        if (node.region) metaParts.push(node.region);
+        else if (node.sourceFiles.length) metaParts.push(node.sourceFiles.length + ' ' + t('filesUnit'));
         if (node.guardrails.length) metaParts.push(node.guardrails.length + ' ' + t('guardrailUnit'));
         const nextLinks = node.outgoingIds
           .map((id) => nodeById.get(id))
@@ -1507,7 +1722,7 @@ export function renderAtlasHtml(dataset) {
     const activeId = state.hoveredId || (visibleIds.has(state.selectedId) ? state.selectedId : null);
     const depths = computeHopDepths(activeId, graphEdges);
 
-    const laneNames = t('lanes');
+    const laneNames = currentLaneNames();
     const parts = [
       '<div class="ontology-viewport" id="ontologyViewport">',
       '<svg class="ontology-svg" id="ontologySvg">',
@@ -1556,12 +1771,9 @@ export function renderAtlasHtml(dataset) {
       const depth = depths.get(node.id);
       const depthCls = activeId ? (depth === 0 || depth === 1 ? '' : depth === 2 ? 'hop-2' : 'dim') : '';
       const isDraft = node.status !== 'verified';
-      const displayTitle = node.title.replace(/^(Flow|Module|Architecture):\\s*/i, '').trim();
+      const displayTitle = node.title.replace(/^(Flow|Module|Architecture|Infra|Schema|Pipeline):\\s*/i, '').trim();
       const titleTrim = displayTitle.length > 22 ? displayTitle.slice(0, 21) + '…' : displayTitle;
-      const metaParts = [node.type];
-      if (node.sourceFiles.length) metaParts.push(node.sourceFiles.length + 'f');
-      if (node.guardrails.length) metaParts.push(node.guardrails.length + 'g');
-      const meta = metaParts.join(' · ');
+      const meta = compactNodeMeta(node);
 
       const statusGlyph = node.stale
         ? '<circle cx="' + (NODE_W - 14) + '" cy="18" r="3.5" fill="var(--stale)"><title>' + esc(t('titleStale')) + '</title></circle>'
@@ -1813,6 +2025,285 @@ export function renderAtlasHtml(dataset) {
     }).join('') + '</div>';
   }
 
+  function renderSchemaErdSvg(node) {
+    const sg = node.schemaGraph;
+    if (!sg || !sg.tables || sg.tables.length === 0) return '';
+
+    const tables = sg.tables;
+    const relations = sg.relations || [];
+    const cols = tables.length <= 2 ? tables.length : tables.length <= 4 ? 2 : 3;
+    const cardW = 224;
+    const gapX = 76;
+    const gapY = 34;
+    const padX = 20;
+    const padY = 18;
+    const rowH = 18;
+    const headH = 30;
+
+    const layout = new Map();
+    const colHeights = Array.from({ length: cols }, () => padY);
+
+    tables.forEach((tbl, idx) => {
+      const col = idx % cols;
+      const shownCols = (tbl.columns || []).slice(0, 5);
+      const fkSet = new Set((tbl.fks || []).map((f) => f.column));
+      const lines = [];
+      if (tbl.pk) lines.push({ kind: 'PK', text: tbl.pk });
+      for (const c of shownCols) {
+        lines.push({ kind: fkSet.has(c) ? 'FK' : '', text: c });
+      }
+      if ((tbl.columns || []).length > 5) {
+        lines.push({ kind: '', text: '+' + (tbl.columns.length - 5) + ' more' });
+      }
+      const h = headH + Math.max(1, lines.length) * rowH + 10;
+      const x = padX + col * (cardW + gapX);
+      const y = colHeights[col];
+      colHeights[col] += h + gapY;
+      layout.set(tbl.name, { x, y, w: cardW, h, lines, tbl });
+    });
+
+    const svgW = padX * 2 + cols * cardW + Math.max(0, cols - 1) * gapX;
+    const svgH = Math.max(120, ...colHeights) + 8;
+    const erdId = 'erd-' + node.slug.replace(/[^a-z0-9_-]/gi, '');
+
+    const parts = [
+      '<svg class="erd-svg" data-erd-id="' + esc(erdId) + '" width="' + svgW + '" height="' + svgH + '" viewBox="0 0 ' + svgW + ' ' + svgH + '">',
+      '<defs>' +
+        '<marker id="' + esc(erdId) + '-arr" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M 0 1 L 7 4 L 0 7 z" fill="var(--edge-mid)" /></marker>' +
+        '<marker id="' + esc(erdId) + '-arr-hi" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="5.5" markerHeight="5.5" orient="auto-start-reverse"><path d="M 0 1 L 7 4 L 0 7 z" fill="var(--edge-active)" /></marker>' +
+      '</defs>',
+    ];
+
+    // FK edges
+    relations.forEach((rel) => {
+      const a = layout.get(rel.fromTable);
+      const b = layout.get(rel.toTable);
+      if (!a || !b) return;
+      let d = '';
+      let lx = 0;
+      let ly = 0;
+      if (Math.abs(a.x - b.x) < 20) {
+        const x1 = a.x + a.w;
+        const y1 = a.y + a.h / 2;
+        const x2 = b.x + b.w;
+        const y2 = b.y + b.h / 2;
+        const bend = Math.max(x1, x2) + 34;
+        d = 'M ' + x1 + ' ' + y1 + ' C ' + bend + ' ' + y1 + ', ' + bend + ' ' + y2 + ', ' + x2 + ' ' + y2;
+        lx = bend - 4;
+        ly = (y1 + y2) / 2;
+      } else {
+        const forward = a.x < b.x;
+        const x1 = forward ? a.x + a.w : a.x;
+        const y1 = a.y + a.h / 2;
+        const x2 = forward ? b.x : b.x + b.w;
+        const y2 = b.y + b.h / 2;
+        const dx = Math.max(36, Math.abs(x2 - x1) * 0.45);
+        const cx1 = forward ? x1 + dx : x1 - dx;
+        const cx2 = forward ? x2 - dx : x2 + dx;
+        d = 'M ' + x1 + ' ' + y1 + ' C ' + cx1 + ' ' + y1 + ', ' + cx2 + ' ' + y2 + ', ' + x2 + ' ' + y2;
+        lx = (x1 + x2) / 2;
+        ly = (y1 + y2) / 2 - 6;
+      }
+      parts.push(
+        '<path class="erd-edge" data-erd-src="' + esc(rel.fromTable) + '" data-erd-tgt="' + esc(rel.toTable) + '" d="' + d + '" marker-end="url(#' + esc(erdId) + '-arr)" />',
+        '<text class="erd-edge-label" data-erd-lsrc="' + esc(rel.fromTable) + '" data-erd-ltgt="' + esc(rel.toTable) + '" x="' + lx.toFixed(1) + '" y="' + ly.toFixed(1) + '">' + esc(rel.fromColumn + ' → ' + rel.toColumn) + '</text>'
+      );
+    });
+
+    // Table cards
+    layout.forEach((box, name) => {
+      parts.push(
+        '<g class="erd-table" data-erd-table="' + esc(name) + '" transform="translate(' + box.x + ',' + box.y + ')">',
+        '<rect class="erd-box" width="' + box.w + '" height="' + box.h + '" />',
+        '<rect class="erd-table-head" x="1" y="1" width="' + (box.w - 2) + '" height="' + (headH - 1) + '" rx="5" />',
+        '<line x1="0" y1="' + headH + '" x2="' + box.w + '" y2="' + headH + '" stroke="var(--line)" stroke-width="1" />',
+        '<text class="erd-table-name" x="12" y="19">' + esc(name) + '</text>'
+      );
+      box.lines.forEach((ln, idx) => {
+        const y = headH + 17 + idx * rowH;
+        const label = ln.text.length > 24 ? ln.text.slice(0, 23) + '…' : ln.text;
+        if (ln.kind) {
+          parts.push('<text class="erd-col-key" x="12" y="' + y + '">' + esc(ln.kind) + '</text>');
+          parts.push('<text class="erd-col-text" x="34" y="' + y + '">' + esc(label) + '</text>');
+        } else {
+          parts.push('<text class="erd-col-text" x="12" y="' + y + '">' + esc(label) + '</text>');
+        }
+      });
+      parts.push('</g>');
+    });
+
+    parts.push('</svg>');
+    return parts.join('');
+  }
+
+  function renderInfraWorkspace() {
+    const infraNodes = DATA.nodes.filter((n) => n.type === 'infra' && matchesFilter(n));
+    const schemaNodes = DATA.nodes.filter((n) => n.type === 'schema' && matchesFilter(n));
+    const pipelineNodes = DATA.nodes.filter((n) => n.type === 'pipeline' && matchesFilter(n));
+
+    if (infraNodes.length === 0 && schemaNodes.length === 0 && pipelineNodes.length === 0) {
+      return '<div class="empty-state">' + esc(t('emptyInfra')) + '</div>';
+    }
+
+    const sections = [];
+
+    if (infraNodes.length > 0) {
+      const regions = [...new Set(infraNodes.map((n) => n.region).filter(Boolean))];
+      const statText = infraNodes.length + (regions.length ? ' · ' + regions.join(', ') : '');
+      const cards = infraNodes.map((n) => {
+        const isDraft = n.status !== 'verified';
+        const markerCls = n.stale ? 'stale' : isDraft ? 'draft' : '';
+        const metaItems = [n.provider, n.region, n.env, n.sourceFiles.length ? n.sourceFiles.length + ' ' + t('filesUnit') : ''].filter(Boolean);
+        const linked = [...new Set([...n.incomingIds, ...n.outgoingIds])]
+          .map((id) => nodeById.get(id))
+          .filter((m) => m && m.type !== 'architecture')
+          .slice(0, 4);
+        return (
+          '<div class="infra-card ' + (n.id === state.selectedId ? 'selected ' : '') + (isDraft ? 'draft' : '') + '" data-node-id="' + esc(n.id) + '">' +
+            '<div class="infra-card-head">' +
+              '<span class="infra-card-title">' + esc(n.title.replace(/^Infra:\\s*/i, '')) + '</span>' +
+              '<span class="row-marker ' + markerCls + '" style="margin-top:0"></span>' +
+            '</div>' +
+            (metaItems.length ? '<div class="infra-card-meta">' + metaItems.map((m) => '<span>' + esc(m) + '</span>').join('<span>·</span>') + '</div>' : '') +
+            '<p class="infra-card-desc">' + esc(n.summary) + '</p>' +
+            (linked.length ? '<div class="lane-card-links">↔ ' + esc(linked.map((m) => m.slug).join(', ')) + '</div>' : '') +
+          '</div>'
+        );
+      }).join('');
+
+      sections.push(
+        '<section class="infra-section">' +
+          '<div class="infra-section-head"><span class="infra-section-title">' + esc(t('infraRuntimeTitle')) + '</span><span class="infra-section-stat">' + esc(statText) + '</span></div>' +
+          '<div class="infra-grid">' + cards + '</div>' +
+        '</section>'
+      );
+    }
+
+    if (schemaNodes.length > 0) {
+      const totalTables = schemaNodes.reduce((sum, n) => sum + (n.tableCount || 0), 0);
+      const totalFks = schemaNodes.reduce((sum, n) => sum + ((n.schemaGraph && n.schemaGraph.relations.length) || 0), 0);
+      const statText = schemaNodes.length + ' DB · ' + totalTables + ' ' + t('tablesUnit') + ' · ' + totalFks + ' ' + t('fksUnit');
+
+      const panels = schemaNodes.map((n) => {
+        const isDraft = n.status !== 'verified';
+        const markerCls = n.stale ? 'stale' : isDraft ? 'draft' : '';
+        const fkCount = (n.schemaGraph && n.schemaGraph.relations.length) || 0;
+        const metaParts = [n.engine || n.provider, n.tableCount ? n.tableCount + ' ' + t('tablesUnit') : '', fkCount ? fkCount + ' ' + t('fksUnit') : '', n.region, n.env].filter(Boolean);
+        const users = [...new Set([...n.incomingIds, ...n.outgoingIds])]
+          .map((id) => nodeById.get(id))
+          .filter((m) => m && (m.type === 'module' || m.type === 'flow'));
+        const erdSvg = renderSchemaErdSvg(n);
+
+        return (
+          '<div class="erd-panel ' + (n.id === state.selectedId ? 'selected' : '') + '">' +
+            '<div class="erd-panel-head" data-node-id="' + esc(n.id) + '">' +
+              '<div class="erd-panel-title"><span class="row-marker ' + markerCls + '" style="margin-top:0"></span>' + esc(n.title.replace(/^Schema:\\s*/i, '')) + '</div>' +
+              '<div class="erd-panel-meta">' + esc(metaParts.join(' · ')) + '</div>' +
+            '</div>' +
+            (erdSvg ? '<div class="erd-canvas-wrap">' + erdSvg + '</div>' : '') +
+            '<div class="erd-footer">' +
+              (users.length
+                ? '<span>' + esc(t('erdUsedBy')) + ':</span>' + users.map((u) => '<button class="rel-link" data-jump="' + esc(u.id) + '">' + esc(u.slug) + '</button>').join('')
+                : '') +
+              '<span style="margin-left:auto">' + esc(t('erdHoverHint')) + '</span>' +
+            '</div>' +
+          '</div>'
+        );
+      }).join('');
+
+      sections.push(
+        '<section class="infra-section">' +
+          '<div class="infra-section-head"><span class="infra-section-title">' + esc(t('infraSchemaTitle')) + '</span><span class="infra-section-stat">' + esc(statText) + '</span></div>' +
+          panels +
+        '</section>'
+      );
+    }
+
+    if (pipelineNodes.length > 0) {
+      const totalStages = pipelineNodes.reduce((sum, n) => sum + ((n.pipelineStages && n.pipelineStages.length) || 0), 0);
+      const statText = pipelineNodes.length + ' · ' + totalStages + ' ' + t('stagesUnit');
+
+      const panels = pipelineNodes.map((n) => {
+        const isDraft = n.status !== 'verified';
+        const markerCls = n.stale ? 'stale' : isDraft ? 'draft' : '';
+        const metaParts = [n.provider, n.trigger, n.region].filter(Boolean);
+        const stages = n.pipelineStages || [];
+        const trackHtml = stages.length
+          ? '<div class="pipeline-track">' + stages.map((st, idx) =>
+              (idx > 0 ? '<div class="pipeline-arrow">→</div>' : '') +
+              '<div class="pipeline-stage">' +
+                '<div class="pipeline-stage-idx">0' + (idx + 1) + (st.condition ? ' · ' + esc(st.condition) : '') + '</div>' +
+                '<div class="pipeline-stage-name">' + esc(st.name) + '</div>' +
+                (st.runs ? '<div class="pipeline-stage-runs">' + esc(st.runs) + '</div>' : '') +
+                (st.target ? '<div class="pipeline-stage-target">@ ' + esc(st.target) + '</div>' : '') +
+              '</div>'
+            ).join('') + '</div>'
+          : '<p class="infra-card-desc">' + esc(n.summary) + '</p>';
+
+        return (
+          '<div class="pipeline-panel ' + (n.id === state.selectedId ? 'selected' : '') + '" data-node-id="' + esc(n.id) + '">' +
+            '<div class="pipeline-head">' +
+              '<div class="erd-panel-title"><span class="row-marker ' + markerCls + '" style="margin-top:0"></span>' + esc(n.title.replace(/^Pipeline:\\s*/i, '')) + '</div>' +
+              '<div class="erd-panel-meta">' + esc(metaParts.join(' · ')) + '</div>' +
+            '</div>' +
+            trackHtml +
+          '</div>'
+        );
+      }).join('');
+
+      sections.push(
+        '<section class="infra-section">' +
+          '<div class="infra-section-head"><span class="infra-section-title">' + esc(t('infraPipelineTitle')) + '</span><span class="infra-section-stat">' + esc(statText) + '</span></div>' +
+          panels +
+        '</section>'
+      );
+    }
+
+    return '<div class="infra-workspace">' + sections.join('') + '</div>';
+  }
+
+  function bindErdInteractions() {
+    document.querySelectorAll('svg.erd-svg').forEach((svg) => {
+      const erdId = svg.getAttribute('data-erd-id');
+      const tableEls = [...svg.querySelectorAll('.erd-table')];
+      const edgeEls = [...svg.querySelectorAll('.erd-edge')];
+      const labelEls = [...svg.querySelectorAll('.erd-edge-label')];
+
+      function highlightTable(activeName) {
+        const connected = new Set(activeName ? [activeName] : []);
+        if (activeName) {
+          edgeEls.forEach((e) => {
+            const s = e.getAttribute('data-erd-src');
+            const tg = e.getAttribute('data-erd-tgt');
+            if (s === activeName) connected.add(tg);
+            if (tg === activeName) connected.add(s);
+          });
+        }
+
+        tableEls.forEach((el) => {
+          const name = el.getAttribute('data-erd-table');
+          el.classList.toggle('hi', Boolean(activeName && name === activeName));
+          el.classList.toggle('dim', Boolean(activeName && !connected.has(name)));
+        });
+
+        edgeEls.forEach((el, idx) => {
+          const s = el.getAttribute('data-erd-src');
+          const tg = el.getAttribute('data-erd-tgt');
+          const hit = Boolean(activeName && (s === activeName || tg === activeName));
+          el.classList.toggle('hi', hit);
+          el.classList.toggle('dim', Boolean(activeName && !hit));
+          el.setAttribute('marker-end', 'url(#' + erdId + (hit ? '-arr-hi' : '-arr') + ')');
+          if (labelEls[idx]) labelEls[idx].classList.toggle('hi', hit);
+        });
+      }
+
+      tableEls.forEach((el) => {
+        el.addEventListener('mouseenter', () => highlightTable(el.getAttribute('data-erd-table')));
+        el.addEventListener('mouseleave', () => highlightTable(null));
+      });
+    });
+  }
+
   function renderInspector() {
     const el = document.getElementById('inspector');
     const backdrop = document.getElementById('drawerBackdrop');
@@ -1832,6 +2323,20 @@ export function renderAtlasHtml(dataset) {
       ...(node.layers.length ? [node.layers.join(' / ')] : []),
       isVerified ? '● ' + t('statusVerified') + (node.verifiedAt ? ' ' + node.verifiedAt : '') : '○ ' + t('statusDraft'),
     ];
+
+    const kvItems = [];
+    if (node.provider) kvItems.push([t('metaProvider'), node.provider]);
+    if (node.engine) kvItems.push([t('metaEngine'), node.engine]);
+    if (node.region) kvItems.push([t('metaRegion'), node.region]);
+    if (node.env) kvItems.push([t('metaEnv'), node.env]);
+    if (node.trigger) kvItems.push([t('metaTrigger'), node.trigger]);
+    if (node.tableCount) kvItems.push([t('metaTables'), String(node.tableCount)]);
+
+    const metaKvHtml = kvItems.length
+      ? '<div class="meta-kv-row">' +
+          kvItems.map(([k, v]) => '<span class="meta-kv-item"><span class="meta-kv-key">' + esc(k) + '</span><span class="meta-kv-val">' + esc(v) + '</span></span>').join('') +
+        '</div>'
+      : '';
 
     const verifyCmd = 'vibedebt verify "' + node.slug + '"';
     const verifyHtml = !isVerified
@@ -1902,6 +2407,7 @@ export function renderAtlasHtml(dataset) {
             '<button class="ghost-btn" id="copyBtn">' + esc(t('copyMdBtn')) + '</button>' +
           '</div>' +
         '</div>' +
+        metaKvHtml +
         verifyHtml +
         guardrailsHtml +
         (incomingChips || outgoingChips
@@ -2017,6 +2523,10 @@ export function renderAtlasHtml(dataset) {
     } else if (state.tab === 'flows') {
       stage.className = 'stage scroll-stage';
       stage.innerHTML = renderListView('flow');
+    } else if (state.tab === 'infra') {
+      stage.className = 'stage scroll-stage';
+      stage.innerHTML = renderInfraWorkspace();
+      bindErdInteractions();
     } else {
       stage.className = 'stage scroll-stage';
       stage.innerHTML = renderListView('concept');
@@ -2038,10 +2548,18 @@ export function renderAtlasHtml(dataset) {
           updateGraphHighlight();
         });
       } else {
-        el.addEventListener('click', () => {
+        el.addEventListener('click', (e) => {
+          if (e.target.closest('[data-jump]')) return;
           selectNode(el.getAttribute('data-node-id'), true, false);
         });
       }
+    });
+
+    document.querySelectorAll('.stage [data-jump]').forEach((el) => {
+      el.addEventListener('click', (e) => {
+        e.stopPropagation();
+        selectNode(el.getAttribute('data-jump'), true, false);
+      });
     });
   }
 

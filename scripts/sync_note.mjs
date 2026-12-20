@@ -26,8 +26,24 @@ import {
 import { getHeadShortSha, sanitizeSlug } from './lib/git.mjs';
 import { isSubPath, resolveRepoContext } from './config.mjs';
 
-const VALID_TYPES = new Set(['architecture', 'flow', 'module', 'concept']);
+const VALID_TYPES = new Set([
+  'architecture',
+  'flow',
+  'module',
+  'infra',
+  'schema',
+  'pipeline',
+  'concept',
+]);
 const VALID_STATUSES = new Set(['draft', 'verified']);
+
+const TYPE_SUBDIRS = {
+  flow: 'flows',
+  module: 'modules',
+  infra: 'infra',
+  schema: 'schemas',
+  pipeline: 'pipelines',
+};
 
 function normalizeNoteKey(name) {
   return String(name).replace(/\.md$/i, '').trim().toLowerCase();
@@ -60,7 +76,9 @@ export function collectKnownNoteKeys(repoAtlasDir, conceptsDir) {
 
 export function resolveNoteFilePath({ type, slug, title, repoAtlasDir, conceptsDir }) {
   if (!VALID_TYPES.has(type)) {
-    throw new Error(`Invalid note type "${type}". Must be one of: architecture, flow, module, concept.`);
+    throw new Error(
+      `Invalid note type "${type}". Must be one of: architecture, flow, module, infra, schema, pipeline, concept.`
+    );
   }
 
   if (type === 'architecture') {
@@ -80,7 +98,7 @@ export function resolveNoteFilePath({ type, slug, title, repoAtlasDir, conceptsD
   if (!safeSlug) {
     throw new Error(`${type} notes require --slug or --title.`);
   }
-  const subDir = type === 'flow' ? 'flows' : 'modules';
+  const subDir = TYPE_SUBDIRS[type] || 'modules';
   return path.join(repoAtlasDir, subDir, `${safeSlug}.md`);
 }
 
@@ -131,6 +149,11 @@ export function syncNote({
   slug = '',
   title = '',
   layer = [],
+  provider = '',
+  engine = '',
+  region = '',
+  env = '',
+  trigger = '',
   sourceFiles = [],
   tags = [],
   status = '',
@@ -183,7 +206,18 @@ export function syncNote({
   const headCommit = type === 'concept' ? '' : getHeadShortSha(ctx.repoRoot);
 
   const normalizedLayers = [...new Set(layer.map((l) => l.trim().toLowerCase()).filter(Boolean))];
+  if (normalizedLayers.length === 0 && (type === 'infra' || type === 'schema' || type === 'pipeline')) {
+    normalizedLayers.push('infra');
+  }
   const normalizedTags = [...new Set(tags.map((t) => t.trim().toLowerCase()).filter(Boolean))];
+
+  const extraMeta = {
+    ...(provider ? { provider: provider.trim() } : {}),
+    ...(engine ? { engine: engine.trim() } : {}),
+    ...(region ? { region: region.trim() } : {}),
+    ...(env ? { env: env.trim() } : {}),
+    ...(trigger ? { trigger: trigger.trim() } : {}),
+  };
 
   let action = 'created';
   let finalMarkdown = '';
@@ -213,6 +247,7 @@ export function syncNote({
       status: finalStatus,
       ...(type !== 'concept' ? { repo: ctx.repoSlug } : {}),
       ...(normalizedLayers.length > 0 ? { layer: normalizedLayers } : {}),
+      ...extraMeta,
       ...(type !== 'concept' ? { source_files: normalizedSourceFiles } : {}),
       ...(headCommit ? { source_commit: headCommit } : {}),
       updated_at: today,
@@ -232,6 +267,7 @@ export function syncNote({
       status: finalStatus,
       ...(type !== 'concept' ? { repo: ctx.repoSlug } : {}),
       ...(normalizedLayers.length > 0 ? { layer: normalizedLayers } : {}),
+      ...extraMeta,
       ...(type !== 'concept' ? { source_files: normalizedSourceFiles } : {}),
       ...(headCommit ? { source_commit: headCommit } : {}),
       updated_at: today,
@@ -318,6 +354,11 @@ if (isMain) {
       slug: args.slug || '',
       title: args.title || '',
       layer: splitCsv(args.layer),
+      provider: typeof args.provider === 'string' ? args.provider : '',
+      engine: typeof args.engine === 'string' ? args.engine : '',
+      region: typeof args.region === 'string' ? args.region : '',
+      env: typeof args.env === 'string' ? args.env : '',
+      trigger: typeof args.trigger === 'string' ? args.trigger : '',
       sourceFiles: splitCsv(args['source-files']),
       tags: splitCsv(args.tags),
       status: typeof args.status === 'string' ? args.status : '',

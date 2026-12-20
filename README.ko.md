@@ -37,6 +37,9 @@ AI 코딩 에이전트 덕분에 기능 구현 속도는 빨라졌지만, 네 �
 │       ├── 00-Architecture.md           # 시스템 경계 & 진입점
 │       ├── flows/                       # 엔드투엔드 실행 흐름 (레포당 5~15개)
 │       ├── modules/                     # 논리 모듈 & 경계 (레포당 10~20개)
+│       ├── infra/                       # Nginx/엣지, Docker/K8s, Terraform, 서버 리전
+│       ├── schemas/                     # DB 테이블 수·PK/FK 관계도 (인터랙티브 SVG ERD)
+│       ├── pipelines/                   # CI/CD 워크플로우 및 단계별 배포 트랙
 │       └── atlas.html                   # 단일 파일 인터랙티브 뷰어 (무CDN · 오프라인 · EN/KO 전환)
 └── concepts/                            # 이직·프로젝트를 넘어 쌓이는 에버그린 기술 개념
     ├── MCP Protocol.md
@@ -50,6 +53,7 @@ AI 코딩 에이전트 덕분에 기능 구현 속도는 빨라졌지만, 네 �
 * **사람이 쓴 메모 보호**: `<!-- vibedebt:auto:start -->` ~ `<!-- vibedebt:auto:end -->` 사이와 프론트매터만 갱신합니다. 마커가 손상되면 덮어쓰지 않고 중단합니다.
 * **Git 기반 Staleness 감지**: `check_stale.mjs`가 `source_files` + `source_commit`을 `git diff` 및 워킹트리와 대조해 변경된 노트만 추려냅니다.
 * **Draft → Verified 이해 부채 추적**: 새로 매핑되거나 변경된 노트는 `status: draft`(점선 테두리 + 부채 카운터)로 시작합니다. 내용을 확인한 뒤 `vibedebt verify <slug>`를 실행하면 퀴즈 없이 소유 완료(`verified`)로 전환됩니다.
+* **선언형 인프라 · DB ERD · CI/CD 뷰**: `vibedebt-infra` 스킬로 레포 내 Nginx/Docker/K8s/Terraform 리전(`infra`), DB 테이블 수와 FK 관계도 SVG ERD(`schema`), CI/CD 파이프라인 단계(`pipeline`)를 시크릿 값 마스킹 원칙하에 매핑합니다.
 * **세션 시작 시 레거시 가드레일 자동 주입**: 노트의 `## Guardrails` 아래에 적어둔 주의사항이 `SessionStart` 훅(`hooks.json`)으로 자동 주입되어 다음 세션의 AI가 레거시 함정을 반복하지 않게 막습니다.
 * **EN / KO 다국어 지원**: `--lang ko`로 한국어 기본 노트 템플릿 및 UI를 지정할 수 있으며, `atlas.html` 상단 버튼으로 즉시 `EN / KO` 전환이 가능합니다.
 
@@ -75,7 +79,7 @@ npm run demo
 # examples/mcp-gateway-demo/repos/demo-mcp-gateway/atlas.html 생성
 ```
 
-생성된 `examples/mcp-gateway-demo/repos/demo-mcp-gateway/atlas.html`을 브라우저로 열면 다크 우선 무채색 온톨로지 그래프(팬/줌/드래그/▶ 추적 애니메이션), 반응형 세로 레인, 프로토콜-코드 앵커 매핑, Draft/Verified 이해 진행률, 레거시 가드레일을 바로 탐색할 수 있습니다.
+생성된 `examples/mcp-gateway-demo/repos/demo-mcp-gateway/atlas.html`을 브라우저로 열면 5레인 무채색 온톨로지 그래프(팬/줌/드래그/▶ 추적), **인프라 · DB** 탭(Nginx/EKS `ap-northeast-2`, PostgreSQL 4테이블 SVG ERD, GitHub Actions CI/CD 트랙), Draft/Verified 이해 진행률, 레거시 가드레일을 바로 탐색할 수 있습니다.
 
 ### 3. 일상 워크플로우 (퀴즈 없음 · 작업 흐름 방해 없음)
 
@@ -84,6 +88,7 @@ npm run demo
 | **세션 시작** | *(`SessionStart` 훅 자동 실행)* | 개인 `## Guardrails` + 미확인 초안(`draft`) 및 변경(`stale`) 개수 주입 |
 | **티켓 착수 전** | *"MCP gateway vibedebt 맵 불러와줘"* (`vibedebt-recall`) | 기존 실행 흐름, FE-BE 계약, 레거시 함정을 먼저 로드 |
 | **구현 직후** | *"tools/call 전체 흐름 매핑해줘"* (`vibedebt-map`) | 읽기 전용으로 코드 추적 → 외부 마크다운(`status: draft`) 기록 → `atlas.html` 컴파일 |
+| **인프라 · DB 스캔** | *"Nginx, DB 테이블 관계, 리전, CI/CD 매핑해줘"* (`vibedebt-infra`) | 레포 내 설정·스키마·워크플로우 파일을 `infra` / `schema` / `pipeline` 노드로 컴파일 |
 | **PR 리뷰 30초** | `vibedebt verify tools-call-flow` | 확인한 노드를 본문 1바이트도 건드리지 않고 `verified`로 전환 |
 | **코드 수정 후** | *"vibedebt 아틀라스 동기화해줘"* (`vibedebt-sync`) | `git diff` 기반으로 드리프트된 노드만 갱신 (바뀐 노드는 다시 `draft`로 열림) |
 

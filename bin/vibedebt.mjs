@@ -43,14 +43,15 @@ function readStdinSync() {
 }
 
 function printHelp() {
-  console.log(`vibedebt v0.2.0 — Zero-footprint codebase atlas for AI coding agents
+  console.log(`vibedebt v0.3.0 — Zero-footprint codebase & infra atlas for AI coding agents
 
 Usage:
   vibedebt init [--repo <dir>] [--atlas <dir>] [--slug <name>] [--lang <en|ko>]
   vibedebt status [--repo <dir>] [--atlas <dir>]
   vibedebt stale [--repo <dir>] [--atlas <dir>]
-  vibedebt sync-note --type <architecture|flow|module|concept> --title <title>
-                     [--slug <slug>] [--layer <fe,be,boundary>] [--source-files <a,b>]
+  vibedebt sync-note --type <architecture|flow|module|infra|schema|pipeline|concept> --title <title>
+                     [--slug <slug>] [--layer <fe,be,boundary,infra>] [--source-files <a,b>]
+                     [--provider <name>] [--engine <db>] [--region <region>] [--env <prod>] [--trigger <expr>]
                      [--tags <t1,t2>] [--status <draft|verified>] [--lang <en|ko>]
                      [--body-file <file>] [--no-html]
   vibedebt verify [<slug-or-title> | --all] [--unverify] [--include-concepts] [--no-html]
@@ -104,6 +105,11 @@ try {
       slug: args.slug || '',
       title: args.title || '',
       layer: splitCsv(args.layer),
+      provider: typeof args.provider === 'string' ? args.provider : '',
+      engine: typeof args.engine === 'string' ? args.engine : '',
+      region: typeof args.region === 'string' ? args.region : '',
+      env: typeof args.env === 'string' ? args.env : '',
+      trigger: typeof args.trigger === 'string' ? args.trigger : '',
       sourceFiles: splitCsv(args['source-files']),
       tags: splitCsv(args.tags),
       status: typeof args.status === 'string' ? args.status : '',

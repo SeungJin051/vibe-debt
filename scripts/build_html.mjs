@@ -11,6 +11,8 @@ import { fileURLToPath } from 'node:url';
 import {
   extractGuardrails,
   extractHumanSections,
+  extractPipelineStages,
+  extractSchemaGraph,
   extractTitle,
   extractWikilinks,
   parseFrontmatter,
@@ -115,7 +117,13 @@ export function loadAtlasDataset({
           ? 'flow'
           : relPath.startsWith('modules/')
             ? 'module'
-            : 'architecture');
+            : relPath.startsWith('infra/')
+              ? 'infra'
+              : relPath.startsWith('schemas/')
+                ? 'schema'
+                : relPath.startsWith('pipelines/')
+                  ? 'pipeline'
+                  : 'architecture');
 
     const title = extractTitle(body, baseName);
     const parts = splitAutoBlock(body);
@@ -127,12 +135,20 @@ export function loadAtlasDataset({
       ? data.layer.map((l) => String(l).toLowerCase())
       : isConcept
         ? ['concept']
-        : [];
+        : type === 'infra' || type === 'schema' || type === 'pipeline'
+          ? ['infra']
+          : [];
     const sourceFiles = Array.isArray(data.source_files) ? data.source_files : [];
     const tags = Array.isArray(data.tags) ? data.tags : [];
     const staleInfo = staleMap.get(relPath) || null;
     const status = data.status === 'verified' ? 'verified' : 'draft';
     const verifiedAt = typeof data.verified_at === 'string' ? data.verified_at : '';
+
+    const schemaGraph = type === 'schema' ? extractSchemaGraph(autoMarkdown) : null;
+    const pipelineStages = type === 'pipeline' ? extractPipelineStages(autoMarkdown) : [];
+    const parsedTableCount = schemaGraph ? schemaGraph.tables.length : 0;
+    const declaredTableCount = data.table_count ? Number(data.table_count) : 0;
+    const tableCount = parsedTableCount || (Number.isFinite(declaredTableCount) ? declaredTableCount : 0);
 
     const id = isConcept ? `concept:${baseName}` : `${type}:${baseName}`;
 
@@ -146,6 +162,14 @@ export function loadAtlasDataset({
       title,
       summary: extractSummaryLine(autoMarkdown, title),
       layers,
+      provider: typeof data.provider === 'string' ? data.provider : '',
+      engine: typeof data.engine === 'string' ? data.engine : '',
+      region: typeof data.region === 'string' ? data.region : '',
+      env: typeof data.env === 'string' ? data.env : '',
+      trigger: typeof data.trigger === 'string' ? data.trigger : '',
+      tableCount,
+      schemaGraph,
+      pipelineStages,
       tags,
       sourceFiles,
       sourceCommit: data.source_commit || '',
@@ -228,6 +252,10 @@ export function loadAtlasDataset({
       draft: filteredNodes.filter((n) => n.status !== 'verified').length,
       flows: filteredNodes.filter((n) => n.type === 'flow').length,
       modules: filteredNodes.filter((n) => n.type === 'module').length,
+      infra: filteredNodes.filter((n) => n.type === 'infra').length,
+      schemas: filteredNodes.filter((n) => n.type === 'schema').length,
+      pipelines: filteredNodes.filter((n) => n.type === 'pipeline').length,
+      tables: filteredNodes.reduce((sum, n) => sum + (n.tableCount || 0), 0),
       concepts: filteredNodes.filter((n) => n.type === 'concept').length,
       stale: filteredNodes.filter((n) => n.stale).length,
       guardrails: filteredNodes.reduce((sum, n) => sum + n.guardrails.length, 0),

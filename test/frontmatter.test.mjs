@@ -4,6 +4,8 @@ import {
   AUTO_END_MARKER,
   AUTO_START_MARKER,
   extractGuardrails,
+  extractPipelineStages,
+  extractSchemaGraph,
   extractWikilinks,
   parseFrontmatter,
   replaceAutoBlock,
@@ -91,4 +93,37 @@ test('extractGuardrails collects bullets from English and Korean guardrail headi
     'Always enforce 15s timeout on upstream RPC',
     '에러 바디를 삼키는 구버전 래퍼 사용 금지',
   ]);
+});
+
+test('extractSchemaGraph and extractPipelineStages parse English and Korean markdown tables', () => {
+  const schemaMd = [
+    '## 테이블 목록',
+    '| 테이블 | PK | 주요 컬럼 | 외래키 (FK) |',
+    '|---|---|---|---|',
+    '| `organizations` | `id (uuid)` | `slug`, `region` | — |',
+    '| `tool_invocations` | `id (bigint)` | `org_id`, `tool_name` | `org_id → organizations.id` |',
+  ].join('\n');
+
+  const sg = extractSchemaGraph(schemaMd);
+  assert.equal(sg.tables.length, 2);
+  assert.equal(sg.relations.length, 1);
+  assert.deepEqual(sg.relations[0], {
+    fromTable: 'tool_invocations',
+    fromColumn: 'org_id',
+    toTable: 'organizations',
+    toColumn: 'id',
+  });
+
+  const pipeMd = [
+    '## 배포 단계',
+    '| 단계 | 조건 | 실행 명령 | 대상 |',
+    '|---|---|---|---|',
+    '| `테스트` | `PR` | `npm test` | `ubuntu-latest` |',
+    '| `배포` | `main` | `helm upgrade` | `ap-northeast-2` |',
+  ].join('\n');
+
+  const stages = extractPipelineStages(pipeMd);
+  assert.equal(stages.length, 2);
+  assert.equal(stages[0].name, '테스트');
+  assert.equal(stages[1].target, 'ap-northeast-2');
 });
