@@ -10,7 +10,9 @@ import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildAtlasHtml, loadAtlasDataset, renderAtlasHtml } from './build_html.mjs';
-import { addGuardrail, verifyNote } from './verify_note.mjs';
+import { resolveRepoContext } from './config.mjs';
+import { buildStudyPrompt, detectAvailableTutors, runTutorCli } from './study_note.mjs';
+import { addGuardrail, addTakeaway, verifyNote } from './verify_note.mjs';
 
 const MAX_BODY_BYTES = 32 * 1024;
 
@@ -59,9 +61,26 @@ export function createAtlasServer({
   repoSlug = '',
   language = '',
   editorScheme = '',
+  tutorProvider = '',
+  tutorCommand = '',
   skipStale = false,
 } = {}) {
   const opts = { repoPath, atlasDir, repoSlug, language, editorScheme, skipStale };
+
+  function loadLiveDataset() {
+    const ctx = resolveRepoContext(opts.repoPath, {
+      atlasDir: opts.atlasDir || undefined,
+      repoSlug: opts.repoSlug || undefined,
+      language: opts.language || undefined,
+      editorScheme: opts.editorScheme || undefined,
+      tutorProvider: tutorProvider || undefined,
+      tutorCommand: tutorCommand || undefined,
+    });
+    const dataset = loadAtlasDataset({ ...opts, liveApi: true });
+    dataset.tutorProvider = ctx.tutorProvider;
+    dataset.availableTutors = detectAvailableTutors({ tutorCommand: ctx.tutorCommand });
+    return { ctx, dataset };
+  }
 
   return http.createServer(async (req, res) => {
     if (!isAllowedLocalHost(req.headers.host)) {
@@ -73,7 +92,7 @@ export function createAtlasServer({
 
     try {
       if (req.method === 'GET' && (url.pathname === '/' || url.pathname === '/atlas.html')) {
-        const dataset = loadAtlasDataset({ ...opts, liveApi: true });
+        const { dataset } = loadLiveDataset();
         const html = renderAtlasHtml(dataset);
         res.writeHead(200, {
           'Content-Type': 'text/html; charset=utf-8',
@@ -84,8 +103,17 @@ export function createAtlasServer({
       }
 
       if (req.method === 'GET' && url.pathname === '/api/dataset') {
-        const dataset = loadAtlasDataset({ ...opts, liveApi: true });
+        const { dataset } = loadLiveDataset();
         sendJson(res, 200, dataset);
+        return;
+      }
+
+      if (req.method === 'GET' && url.pathname === '/api/tutors') {
+        const { ctx, dataset } = loadLiveDataset();
+        sendJson(res, 200, {
+          configured: ctx.tutorProvider,
+          available: dataset.availableTutors,
+        });
         return;
       }
 
@@ -101,7 +129,7 @@ export function createAtlasServer({
           unverify,
         });
         buildAtlasHtml(opts);
-        const dataset = loadAtlasDataset({ ...opts, liveApi: true });
+        const { dataset } = loadLiveDataset();
         sendJson(res, 200, { ok: true, result, dataset });
         return;
       }
@@ -118,8 +146,72 @@ export function createAtlasServer({
           rule,
         });
         buildAtlasHtml(opts);
-        const dataset = loadAtlasDataset({ ...opts, liveApi: true });
+        const { dataset } = loadLiveDataset();
         sendJson(res, 200, { ok: true, result, dataset });
+        return;
+      }
+
+      if (req.method === 'POST' && url.pathname === '/api/takeaway') {
+        const body = await readJsonBody(req);
+        const target = typeof body.target === 'string' ? body.target : '';
+        const summary = typeof body.summary === 'string' ? body.summary : '';
+        const verify = body.verify !== false;
+        const result = addTakeaway({
+          repoPath: opts.repoPath,
+          atlasDir: opts.atlasDir,
+          repoSlug: opts.repoSlug,
+          target,
+          summary,
+          verify,
+        });
+        buildAtlasHtml(opts);
+        const { dataset } = loadLiveDataset();
+        sendJson(res, 200, { ok: true, result, dataset });
+        return;
+      }
+
+      if (req.method === 'POST' && url.pathname === '/api/study') {
+        const body = await readJsonBody(req);
+        const target = typeof body.target === 'string' ? body.target : '';
+        const question = typeof body.question === 'string' ? body.question : '';
+        const reqLang = typeof body.language === 'string' ? body.language : opts.language;
+        const { ctx } = loadLiveDataset();
+        const provider =
+          typeof body.provider === 'string' && body.provider.trim()
+            ? body.provider.trim()
+            : ctx.tutorProvider;
+
+        const built = buildStudyPrompt({
+          repoPath: ctx.repoRoot,
+          atlasDir: ctx.atlasDir,
+          repoSlug: ctx.repoSlug,
+          target,
+          language: reqLang || ctx.language,
+          question,
+          skipStale: opts.skipStale,
+        });
+
+        try {
+          const tutorRes = await runTutorCli({
+            prompt: built.prompt,
+            provider,
+            tutorCommand: ctx.tutorCommand,
+            cwd: ctx.repoRoot,
+          });
+          sendJson(res, 200, {
+            ok: true,
+            provider: tutorRes.provider,
+            command: tutorRes.command,
+            answer: tutorRes.answer,
+            prompt: built.prompt,
+          });
+        } catch (cliErr) {
+          sendJson(res, 200, {
+            ok: false,
+            error: cliErr.message,
+            fallbackPrompt: built.prompt,
+          });
+        }
         return;
       }
 
@@ -178,6 +270,8 @@ if (isMain) {
     repoSlug: args['repo-slug'] || '',
     language: args.lang || args.language || '',
     editorScheme: args.editor || '',
+    tutorProvider: args.tutor || '',
+    tutorCommand: args['tutor-cmd'] || '',
     skipStale: Boolean(args['skip-stale']),
   })
     .then(({ url }) => {

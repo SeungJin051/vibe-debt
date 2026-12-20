@@ -10,6 +10,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   appendGuardrailToBody,
+  appendTakeawayToBody,
   extractGuardrails,
   extractTitle,
   parseFrontmatter,
@@ -184,6 +185,55 @@ export function addGuardrail({
     notePath,
     slug: path.basename(notePath, '.md'),
     guardrails: extractGuardrails(nextBody),
+  };
+}
+
+/**
+ * Append a user's personal takeaway under `## My Notes & Trade-offs` without touching auto-blocks.
+ * When verify=true, atomically marks the note `status: verified` in the same write.
+ */
+export function addTakeaway({
+  repoPath = process.cwd(),
+  atlasDir = '',
+  repoSlug = '',
+  target = '',
+  summary = '',
+  verify = false,
+} = {}) {
+  if (!target || !target.trim()) {
+    throw new Error('Provide a target note slug or title.');
+  }
+  const ctx = resolveRepoContext(repoPath, {
+    atlasDir: atlasDir || undefined,
+    repoSlug: repoSlug || undefined,
+  });
+  const notePath = findMatchingNote(ctx, target);
+  if (!notePath) {
+    throw new Error(`Could not find Atlas note matching "${target}" in ${ctx.atlasDir}.`);
+  }
+
+  const raw = fs.readFileSync(notePath, 'utf8');
+  const { data, body } = parseFrontmatter(raw);
+  const nextBody = summary && summary.trim()
+    ? appendTakeawayToBody(body, summary, ctx.language)
+    : body;
+
+  const today = new Date().toISOString().slice(0, 10);
+  const nextData = { ...data };
+  if (verify) {
+    nextData.status = 'verified';
+    nextData.verified_at = today;
+  }
+
+  const updated = serializeFrontmatter(nextData, nextBody);
+  fs.writeFileSync(notePath, updated, 'utf8');
+
+  return {
+    repoSlug: ctx.repoSlug,
+    notePath,
+    slug: path.basename(notePath, '.md'),
+    status: nextData.status || 'draft',
+    verifiedAt: nextData.verified_at || null,
   };
 }
 

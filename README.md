@@ -89,8 +89,9 @@ Open `examples/mcp-gateway-demo/repos/demo-mcp-gateway/atlas.html` in any browse
 | **Before a ticket** | *"Recall my vibedebt map for MCP gateway"* (`vibedebt-recall`) | Loads flows, FE-BE contracts, and legacy traps before coding |
 | **After building** | *"Map how tools/call flows end-to-end"* (`vibedebt-map`) | Traces code read-only, writes external Markdown (`status: draft`), compiles `atlas.html` |
 | **Infra & DB scan** | *"Map Nginx, DB tables, regions, and CI/CD"* (`vibedebt-infra`) | Scans declarative IaC/schema/workflow configs into `infra` / `schema` / `pipeline` notes |
-| **30s PR review** | `vibedebt verify tools-call-flow` | Marks reviewed nodes `verified` without touching a byte of your notes |
-| **After code edits** | *"Sync my vibedebt atlas"* (`vibedebt-sync`) | Checks `git diff`, refreshes only stale nodes (reopening changed ones as `draft`) |
+| **2-min study loop** | *"Teach me one unverified draft note"* (`vibedebt-study`) or click **`Study`** in `atlas.html` | Explains Trigger → Why → Code Lines → Failure Modes via **any AI agent** (Copy Prompt or auto-detected `claude`/`codex`/`gemini`/custom CLI), saves your 1-line takeaway, and marks `verified` |
+| **30s PR review** | `vibedebt verify tools-call-flow` (or 1-click in `vibedebt serve`) | Marks reviewed nodes `verified` without touching a byte of your notes |
+| **After code edits** | *"Sync my vibedebt atlas"* (`vibedebt-sync`) | Checks `git diff -w`, refreshes only stale nodes (reopening changed ones as `draft`) |
 
 ---
 
@@ -99,15 +100,17 @@ Open `examples/mcp-gateway-demo/repos/demo-mcp-gateway/atlas.html` in any browse
 All deterministic operations live behind one zero-dependency CLI (`bin/vibedebt.mjs`):
 
 ```bash
-node ./bin/vibedebt.mjs init --repo /path/to/repo [--atlas ~/my-atlas] [--lang en|ko] [--editor vscode|cursor]
+node ./bin/vibedebt.mjs init --repo /path/to/repo [--atlas ~/my-atlas] [--lang en|ko] [--editor vscode|cursor] [--tutor auto|claude|codex|gemini|custom]
 node ./bin/vibedebt.mjs scan --repo /path/to/repo                    # Fast stack/infra/hotspot radar (<200ms)
 node ./bin/vibedebt.mjs status --repo /path/to/repo
 node ./bin/vibedebt.mjs stale --repo /path/to/repo                   # Whitespace-safe diff + file:line anchor check
+node ./bin/vibedebt.mjs study [<slug>] [--run] [--tutor auto|...]    # Generate (or run) a 2-min study prompt on any AI CLI
+node ./bin/vibedebt.mjs takeaway <slug> "<summary>" --verify         # Save your 1-line note + mark verified atomically
 node ./bin/vibedebt.mjs verify <slug-or-title> [--all] [--unverify]
 node ./bin/vibedebt.mjs guardrail <slug> "Never call legacyFetch()"  # Append guardrail without touching auto-block
 node ./bin/vibedebt.mjs recall --repo /path/to/repo --query "mcp"
 node ./bin/vibedebt.mjs build --repo /path/to/repo [--lang en|ko] [--editor vscode]
-node ./bin/vibedebt.mjs serve --repo /path/to/repo [--port 4173]     # Live UI: 1-click Verify & inline Guardrails
+node ./bin/vibedebt.mjs serve --repo /path/to/repo [--port 4173]     # Live UI: 1-click Verify, Study & Repay, inline Guardrails
 ```
 
 ## Run Tests
@@ -116,7 +119,7 @@ node ./bin/vibedebt.mjs serve --repo /path/to/repo [--port 4173]     # Live UI: 
 npm test
 ```
 
-Verifies frontmatter round-tripping, dynamic ERD/pipeline table parsing, zero-footprint guards, source-file proof checks, human-note preservation, draft/verified transitions, whitespace-safe git staleness & line-anchor drift checks, active-file guardrail ranking, fast repo scanning, live `vibedebt serve` HTTP endpoints, single-file HTML compilation, and `SessionStart` protojson hook contracts.
+Verifies frontmatter round-tripping, dynamic ERD/pipeline table parsing, zero-footprint guards, source-file proof checks, human-note preservation, draft/verified transitions, whitespace-safe git staleness & line-anchor drift checks, active-file guardrail ranking, fast repo scanning, provider-agnostic study prompt & custom CLI runner, live `vibedebt serve` HTTP endpoints, single-file HTML compilation, and `SessionStart` protojson hook contracts.
 
 ## License
 

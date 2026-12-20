@@ -89,8 +89,9 @@ npm run demo
 | **티켓 착수 전** | *"MCP gateway vibedebt 맵 불러와줘"* (`vibedebt-recall`) | 기존 실행 흐름, FE-BE 계약, 레거시 함정을 먼저 로드 |
 | **구현 직후** | *"tools/call 전체 흐름 매핑해줘"* (`vibedebt-map`) | 읽기 전용으로 코드 추적 → 외부 마크다운(`status: draft`) 기록 → `atlas.html` 컴파일 |
 | **인프라 · DB 스캔** | *"Nginx, DB 테이블 관계, 리전, CI/CD 매핑해줘"* (`vibedebt-infra`) | 레포 내 설정·스키마·워크플로우 파일을 `infra` / `schema` / `pipeline` 노드로 컴파일 |
-| **PR 리뷰 30초** | `vibedebt verify tools-call-flow` | 확인한 노드를 본문 1바이트도 건드리지 않고 `verified`로 전환 |
-| **코드 수정 후** | *"vibedebt 아틀라스 동기화해줘"* (`vibedebt-sync`) | `git diff` 기반으로 드리프트된 노드만 갱신 (바뀐 노드는 다시 `draft`로 열림) |
+| **2분 이해 부채 학습** | *"미확인 초안 하나 꺼내서 가르쳐 줘"* (`vibedebt-study`) 또는 `atlas.html`의 **`학습`** 클릭 | **특정 AI 종속 없이** (프롬프트 1클릭 복사 또는 자동 감지된 `claude`/`codex`/`gemini`/커스텀 CLI) 트리거→설계 이유→코드 줄→장애 포인트 브리핑 후 1줄 메모 저장 & `verified` 완료 |
+| **PR 리뷰 30초** | `vibedebt verify tools-call-flow` (또는 `vibedebt serve` 원클릭) | 확인한 노드를 본문 1바이트도 건드리지 않고 `verified`로 전환 |
+| **코드 수정 후** | *"vibedebt 아틀라스 동기화해줘"* (`vibedebt-sync`) | `git diff -w` 기반으로 드리프트된 노드만 갱신 (바뀐 노드는 다시 `draft`로 열림) |
 
 ---
 
@@ -99,15 +100,17 @@ npm run demo
 모든 결정적 동작은 단일 무의존성 CLI(`bin/vibedebt.mjs`)로 실행됩니다.
 
 ```bash
-node ./bin/vibedebt.mjs init --repo /path/to/repo [--atlas ~/my-atlas] [--lang ko] [--editor vscode|cursor]
+node ./bin/vibedebt.mjs init --repo /path/to/repo [--atlas ~/my-atlas] [--lang ko] [--editor vscode|cursor] [--tutor auto|claude|codex|gemini|custom]
 node ./bin/vibedebt.mjs scan --repo /path/to/repo                    # 스택·인프라·핫스팟 초고속 사전 스캔
 node ./bin/vibedebt.mjs status --repo /path/to/repo
 node ./bin/vibedebt.mjs stale --repo /path/to/repo                   # 공백 무시 diff(-w) + file:line 드리프트 검사
+node ./bin/vibedebt.mjs study [<slug>] [--run] [--tutor auto|...]    # 원하는 AI CLI로 2분 아키텍처 브리핑 생성/실행
+node ./bin/vibedebt.mjs takeaway <slug> "<내 1줄 요약>" --verify      # 내 메모 저장 + verified 원자적 전환
 node ./bin/vibedebt.mjs verify <slug-or-title> [--all] [--unverify]
 node ./bin/vibedebt.mjs guardrail <slug> "legacyFetch 사용 금지"      # 자동 블록 손상 없이 가드레일 1줄 추가
 node ./bin/vibedebt.mjs recall --repo /path/to/repo --query "mcp"
 node ./bin/vibedebt.mjs build --repo /path/to/repo [--lang ko] [--editor vscode]
-node ./bin/vibedebt.mjs serve --repo /path/to/repo [--port 4173]     # 라이브 서버: 원클릭 Verify & 인라인 가드레일
+node ./bin/vibedebt.mjs serve --repo /path/to/repo [--port 4173]     # 라이브 서버: 원클릭 Verify, 학습 브리지, 인라인 가드레일
 ```
 
 ## 테스트 실행
@@ -116,7 +119,7 @@ node ./bin/vibedebt.mjs serve --repo /path/to/repo [--port 4173]     # 라이브
 npm test
 ```
 
-프론트매터 왕복 파싱, 동적 헤더 ERD/파이프라인 파싱, Zero-footprint 가드, 실존 파일 앵커 검증, 사람 메모 보존, Draft/Verified 상태 전이, 공백 무시 Git staleness 및 라인 앵커 검사, 작업 파일 기반 가드레일 우선순위 주입, 초고속 레포 스캔, 라이브 `vibedebt serve` API, EN/KO 다국어 지원, 단일 파일 HTML 컴파일(내장 JS 구문 검증 포함), `SessionStart` protojson 훅 계약을 검증합니다.
+프론트매터 왕복 파싱, 동적 헤더 ERD/파이프라인 파싱, Zero-footprint 가드, 실존 파일 앵커 검증, 사람 메모 보존, Draft/Verified 상태 전이, 공백 무시 Git staleness 및 라인 앵커 검사, 작업 파일 기반 가드레일 우선순위 주입, 초고속 레포 스캔, 에이전트 중립 학습 프롬프트·커스텀 CLI 러너, 라이브 `vibedebt serve` API, EN/KO 다국어 지원, 단일 파일 HTML 컴파일(내장 JS 구문 검증 포함), `SessionStart` protojson 훅 계약을 검증합니다.
 
 ## 라이선스
 

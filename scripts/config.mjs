@@ -51,6 +51,13 @@ export function normalizeEditorScheme(scheme, fallback = 'vscode') {
   return cleaned || fallback;
 }
 
+export function normalizeTutorProvider(provider, fallback = 'auto') {
+  if (!provider || typeof provider !== 'string') return fallback;
+  const cleaned = provider.trim().toLowerCase();
+  const allowed = new Set(['auto', 'claude', 'codex', 'gemini', 'custom']);
+  return allowed.has(cleaned) ? cleaned : fallback;
+}
+
 export function loadConfig() {
   const configPath = getConfigPath();
   if (!fs.existsSync(configPath)) {
@@ -59,6 +66,8 @@ export function loadConfig() {
       defaultAtlasDir: getDefaultAtlasDir(),
       defaultLanguage: 'en',
       editorScheme: 'vscode',
+      tutorProvider: 'auto',
+      tutorCommand: '',
       repos: {},
     };
   }
@@ -68,6 +77,8 @@ export function loadConfig() {
     defaultAtlasDir: raw.defaultAtlasDir ?? getDefaultAtlasDir(),
     defaultLanguage: normalizeLanguage(raw.defaultLanguage, 'en'),
     editorScheme: normalizeEditorScheme(raw.editorScheme, 'vscode'),
+    tutorProvider: normalizeTutorProvider(raw.tutorProvider, 'auto'),
+    tutorCommand: typeof raw.tutorCommand === 'string' ? raw.tutorCommand : '',
     repos: raw.repos ?? {},
   };
 }
@@ -88,6 +99,8 @@ export function initRepoConfig({
   slug = '',
   language = '',
   editorScheme = '',
+  tutorProvider = '',
+  tutorCommand = '',
   allowInsideRepo = false,
 } = {}) {
   const resolvedInput = path.resolve(expandHome(repoPath));
@@ -108,11 +121,19 @@ export function initRepoConfig({
   const repoSlug = slug || deriveRepoSlug(repoRoot, remoteUrl);
   const resolvedLang = normalizeLanguage(language || config.defaultLanguage, 'en');
   const resolvedEditor = normalizeEditorScheme(editorScheme || config.editorScheme, 'vscode');
+  const resolvedTutor = normalizeTutorProvider(tutorProvider || config.tutorProvider, 'auto');
+  const resolvedTutorCmd =
+    typeof tutorCommand === 'string' && tutorCommand.trim()
+      ? tutorCommand.trim()
+      : config.tutorCommand || '';
+
   config.repos[repoRoot] = {
     slug: repoSlug,
     atlasDir: resolvedAtlas,
     language: resolvedLang,
     editorScheme: resolvedEditor,
+    tutorProvider: resolvedTutor,
+    ...(resolvedTutorCmd ? { tutorCommand: resolvedTutorCmd } : {}),
     remoteUrl,
     updatedAt: new Date().toISOString(),
   };
@@ -133,6 +154,8 @@ export function initRepoConfig({
     repoSlug,
     language: resolvedLang,
     editorScheme: resolvedEditor,
+    tutorProvider: resolvedTutor,
+    tutorCommand: resolvedTutorCmd,
     atlasDir: resolvedAtlas,
     repoAtlasDir,
   };
@@ -166,6 +189,17 @@ export function resolveRepoContext(cwd = process.cwd(), overrides = {}) {
     'vscode'
   );
 
+  const tutorProvider = normalizeTutorProvider(
+    overrides.tutorProvider || entry?.tutorProvider || config.tutorProvider,
+    'auto'
+  );
+
+  const tutorCommand =
+    (typeof overrides.tutorCommand === 'string' && overrides.tutorCommand.trim()) ||
+    entry?.tutorCommand ||
+    config.tutorCommand ||
+    '';
+
   const repoAtlasDir = path.join(atlasDir, 'repos', repoSlug);
   const configured = Boolean(entry) || fs.existsSync(repoAtlasDir);
 
@@ -175,6 +209,8 @@ export function resolveRepoContext(cwd = process.cwd(), overrides = {}) {
     repoSlug,
     language,
     editorScheme,
+    tutorProvider,
+    tutorCommand,
     atlasDir,
     repoAtlasDir,
     conceptsDir: path.join(atlasDir, 'concepts'),

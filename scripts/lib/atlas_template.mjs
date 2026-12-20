@@ -794,6 +794,59 @@ export function renderAtlasHtml(dataset) {
     outline: none;
   }
   .guardrail-input:focus { border-color: var(--line-strong); }
+
+  /* Study & Repay Panel (Provider-Agnostic AI Tutor Bridge) */
+  .study-panel {
+    margin-top: 14px;
+    padding: 13px 14px;
+    background: var(--surface);
+    border: 1px solid var(--line-strong);
+    border-radius: 7px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    animation: panel-enter 0.16s ease;
+  }
+  .study-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .study-title { font-family: var(--font-mono); font-size: 11.5px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--ink-2); }
+  .study-controls { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+  .study-select {
+    height: 30px;
+    padding: 0 8px;
+    background: var(--bg);
+    border: 1px solid var(--line);
+    border-radius: 5px;
+    color: var(--ink);
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+    outline: none;
+  }
+  .study-select:focus { border-color: var(--line-strong); }
+  .study-answer {
+    padding: 12px 13px;
+    background: var(--bg);
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    max-height: 360px;
+    overflow-y: auto;
+  }
+  .study-answer-meta {
+    font-family: var(--font-mono);
+    font-size: 11px;
+    color: var(--ink-3);
+    margin-bottom: 8px;
+    padding-bottom: 6px;
+    border-bottom: 1px solid var(--line);
+  }
+  .study-note { font-size: 12px; color: var(--ink-3); line-height: 1.5; }
+  .study-error { font-family: var(--font-mono); font-size: 12px; color: var(--stale); line-height: 1.5; }
+
   .human-notes { padding-top: 12px; border-top: 1px solid var(--line); }
   .file-list { list-style: none; padding: 0; margin: 0; border-top: 1px solid var(--line); }
   .file-item { font-family: var(--font-mono); font-size: 12px; color: var(--ink-2); padding: 7px 0; border-bottom: 1px solid var(--line); display: flex; justify-content: space-between; gap: 8px; word-break: break-all; }
@@ -1000,6 +1053,18 @@ export function renderAtlasHtml(dataset) {
       addGuardrailBtn: '+ Rule',
       anchorDrifted: 'line drifted',
       openInIde: 'Open in editor',
+      studyBtn: 'Study',
+      studyTitle: 'Study & Repay Debt · Any AI Agent',
+      copyStudyBtn: 'Copy Study Prompt',
+      askAgentBtn: '▶ Ask Agent',
+      askingBtn: 'Asking…',
+      studyAutoOpt: 'Auto (detected CLI)',
+      studyQuestionPlaceholder: 'Optional question (blank = 2-min architecture briefing)...',
+      studyOfflineHint: 'Copy the structured prompt and paste into Antigravity, Cursor, Claude Code, Codex, Gemini, or any LLM — or run vibedebt serve for direct CLI tutoring.',
+      studyNoCliHint: 'No local CLI (claude / codex / gemini) detected on PATH. Use Copy Study Prompt with any AI tool, or start serve with --tutor-cmd.',
+      takeawayPlaceholder: 'In my own words: 1-line takeaway (saved to My Notes)...',
+      saveTakeawayBtn: '✓ Save & Verify',
+      tutorAnswerFrom: 'Briefing via',
       copyBtn: 'Copy',
       copyMdBtn: 'Copy MD',
       copiedBtn: 'Copied',
@@ -1088,6 +1153,18 @@ export function renderAtlasHtml(dataset) {
       addGuardrailBtn: '+ 추가',
       anchorDrifted: '라인 밀림',
       openInIde: '에디터에서 열기',
+      studyBtn: '학습',
+      studyTitle: '이해 부채 학습 · 모든 AI 에이전트 호환',
+      copyStudyBtn: '학습 프롬프트 복사',
+      askAgentBtn: '▶ 에이전트에 질문',
+      askingBtn: '설명 생성 중…',
+      studyAutoOpt: '자동 (감지된 CLI)',
+      studyQuestionPlaceholder: '질문 입력 (비우면 2분 아키텍처 브리핑 요청)...',
+      studyOfflineHint: '프롬프트를 복사해 Antigravity, Cursor, Claude Code, Codex, Gemini 등 원하는 AI에 바로 붙여넣거나, vibedebt serve로 로컬 CLI에 직접 질문하세요.',
+      studyNoCliHint: 'PATH에서 로컬 CLI(claude / codex / gemini)를 찾지 못했습니다. 학습 프롬프트 복사로 원하는 AI를 쓰거나 --tutor-cmd로 커스텀 CLI를 연결하세요.',
+      takeawayPlaceholder: '내 언어로 1줄 핵심 요약 (내 메모에 저장)...',
+      saveTakeawayBtn: '✓ 메모 저장 & 확인 완료',
+      tutorAnswerFrom: '브리핑 제공:',
       copyBtn: '복사',
       copyMdBtn: 'MD 복사',
       copiedBtn: '복사됨',
@@ -1133,6 +1210,8 @@ export function renderAtlasHtml(dataset) {
     search: '',
     mapLayout: 'auto',
     drawerOpen: false,
+    studyOpen: false,
+    studyProvider: DATA.tutorProvider || 'auto',
     selectedId:
       (DATA.nodes.find((n) => n.type === 'flow') ||
        DATA.nodes.find((n) => n.type === 'module') ||
@@ -1140,6 +1219,7 @@ export function renderAtlasHtml(dataset) {
        DATA.nodes[0] || {}).id || null,
     hoveredId: null,
   };
+  const studyCache = new Map();
 
   function t(key) {
     const dict = I18N[state.lang] || I18N.en;
@@ -2563,9 +2643,121 @@ export function renderAtlasHtml(dataset) {
         '</ul></div>'
       : '';
 
+    function buildClientStudyPrompt(targetNode, questionText) {
+      const files = targetNode.sourceFiles.length
+        ? targetNode.sourceFiles.map((f) => '- ' + f).join('\\n')
+        : '- (concept / no direct source files)';
+      const up = targetNode.incomingIds
+        .map((id) => nodeById.get(id))
+        .filter((n) => n && n.type !== 'architecture')
+        .map((n) => n.slug);
+      const down = targetNode.outgoingIds
+        .map((id) => nodeById.get(id))
+        .filter((n) => n && n.type !== 'architecture')
+        .map((n) => n.slug);
+      const conn = [up.length ? 'Upstream: ' + up.join(', ') : '', down.length ? 'Downstream: ' + down.join(', ') : '']
+        .filter(Boolean)
+        .join(' | ');
+      const q = String(questionText || '').trim();
+
+      if (state.lang === 'ko') {
+        return [
+          '[vibedebt 학습 요청] "' + targetNode.title + '" (' + targetNode.type + ', slug: ' + targetNode.slug + ')',
+          '레포지토리: ' + DATA.repoSlug,
+          '앵커 파일 (먼저 읽기 전용으로 확인하세요):',
+          files,
+          conn ? '연결된 노드: ' + conn : '',
+          '',
+          q
+            ? '내 질문: ' + q + '\\n위 소스 파일의 실제 구현을 근거로 핵심 file:line을 짚어 명쾌하게 설명해 주세요. (퀴즈 금지)'
+            : [
+                '요청사항 (퀴즈 금지 · 실제 코드 근거로 2분 분량 브리핑):',
+                '1. 언제 호출되는지 (실행 트리거 & 진입점)',
+                '2. 왜 이렇게 설계했는지 (핵심 트레이드오프)',
+                '3. 핵심 코드 경로 (정확한 file:line 앵커)',
+                '4. 장애/레거시 함정 (실무에서 터질 수 있는 지점)',
+                '이해가 끝나면 내 말로 요약한 내용을 vibedebt takeaway ' + targetNode.slug + ' "<요약>" --verify 로 기록할 예정입니다.',
+              ].join('\\n'),
+        ].filter(Boolean).join('\\n');
+      }
+
+      return [
+        '[vibedebt Study Request] "' + targetNode.title + '" (' + targetNode.type + ', slug: ' + targetNode.slug + ')',
+        'Repository: ' + DATA.repoSlug,
+        'Anchored source files (read read-only first):',
+        files,
+        conn ? 'Connected nodes: ' + conn : '',
+        '',
+        q
+          ? 'My question: ' + q + '\\nAnswer concisely grounded in the real source files with exact file:line anchors. (No quizzes.)'
+          : [
+              'Instructions (no quizzes; give a dense 2-minute architecture briefing grounded in the real code):',
+              '1. Trigger & entry point (when does this run?)',
+              '2. Why this design exists (key trade-offs)',
+              '3. Critical code walk-through (exact file:line anchors)',
+              '4. Failure modes & legacy traps to watch out for',
+              'Once understood, I will record my takeaway with vibedebt takeaway ' + targetNode.slug + ' "<summary>" --verify.',
+            ].join('\\n'),
+      ].filter(Boolean).join('\\n');
+    }
+
     const liveUnverifyAction = isLive && isVerified
       ? '<button class="ghost-btn" id="liveUnverifyBtn">' + esc(t('unverifyBtn')) + '</button>'
       : '';
+
+    const cachedStudy = studyCache.get(node.id) || null;
+    const availTutors = Array.isArray(DATA.availableTutors) ? DATA.availableTutors : [];
+    let studyPanelHtml = '';
+    if (state.studyOpen) {
+      const tutorOptions = [
+        '<option value="auto"' + (state.studyProvider === 'auto' ? ' selected' : '') + '>' + esc(t('studyAutoOpt')) + '</option>',
+        ...availTutors.map(
+          (item) =>
+            '<option value="' + esc(item.id) + '"' + (state.studyProvider === item.id ? ' selected' : '') + '>' +
+            esc(item.label) +
+            '</option>'
+        ),
+      ].join('');
+
+      const liveStudyRow = isLive
+        ? '<form class="guardrail-form" id="studyAskForm" style="margin-top:0">' +
+            '<input class="guardrail-input" id="studyQuestionInput" type="text" placeholder="' + esc(t('studyQuestionPlaceholder')) + '" />' +
+            '<select class="study-select" id="studyProviderSelect" aria-label="AI Tutor CLI">' + tutorOptions + '</select>' +
+            '<button class="live-btn" type="submit" id="studyAskBtn">' + esc(t('askAgentBtn')) + '</button>' +
+          '</form>' +
+          (availTutors.length === 0 ? '<div class="study-note">' + esc(t('studyNoCliHint')) + '</div>' : '')
+        : '<div class="study-controls">' +
+            '<input class="guardrail-input" id="studyQuestionInput" type="text" placeholder="' + esc(t('studyQuestionPlaceholder')) + '" />' +
+          '</div>' +
+          '<div class="study-note">' + esc(t('studyOfflineHint')) + '</div>';
+
+      const studyAnswerHtml = cachedStudy
+        ? cachedStudy.ok
+          ? '<div class="study-answer">' +
+              '<div class="study-answer-meta">' + esc(t('tutorAnswerFrom')) + ' ' + esc(cachedStudy.provider) + '</div>' +
+              '<div class="md-body">' + renderMarkdown(cachedStudy.answer) + '</div>' +
+            '</div>'
+          : '<div class="study-error">' + esc(cachedStudy.error || 'Error') + '</div>'
+        : '';
+
+      const takeawayFormHtml = isLive
+        ? '<form class="guardrail-form" id="takeawayForm" style="margin-top:0">' +
+            '<input class="guardrail-input" id="takeawayInput" type="text" placeholder="' + esc(t('takeawayPlaceholder')) + '" />' +
+            '<button class="ghost-btn" type="submit" id="takeawaySubmitBtn">' + esc(t('saveTakeawayBtn')) + '</button>' +
+          '</form>'
+        : '';
+
+      studyPanelHtml =
+        '<div class="study-panel">' +
+          '<div class="study-head">' +
+            '<span class="study-title">' + esc(t('studyTitle')) + '</span>' +
+            '<button class="ghost-btn" id="copyStudyPromptBtn">' + esc(t('copyStudyBtn')) + '</button>' +
+          '</div>' +
+          liveStudyRow +
+          studyAnswerHtml +
+          takeawayFormHtml +
+        '</div>';
+    }
 
     el.innerHTML =
       '<div class="inspector-mobile-bar">' +
@@ -2583,11 +2775,13 @@ export function renderAtlasHtml(dataset) {
             '<div class="inspector-path">' + esc(node.relPath) + (node.sourceCommit ? ' · @' + esc(node.sourceCommit) : '') + '</div>' +
           '</div>' +
           '<div class="inspector-actions">' +
+            '<button class="ghost-btn" id="toggleStudyBtn">' + esc(t('studyBtn')) + '</button>' +
             liveUnverifyAction +
             '<button class="ghost-btn" id="copyBtn">' + esc(t('copyMdBtn')) + '</button>' +
           '</div>' +
         '</div>' +
         metaKvHtml +
+        studyPanelHtml +
         verifyHtml +
         guardrailsHtml +
         (incomingChips || outgoingChips
@@ -2613,6 +2807,96 @@ export function renderAtlasHtml(dataset) {
     if (copyBtn) copyBtn.addEventListener('click', () => copyMd(copyBtn));
     const copyBtnMobile = document.getElementById('copyBtnMobile');
     if (copyBtnMobile) copyBtnMobile.addEventListener('click', () => copyMd(copyBtnMobile));
+
+    const toggleStudyBtn = document.getElementById('toggleStudyBtn');
+    if (toggleStudyBtn) {
+      toggleStudyBtn.addEventListener('click', () => {
+        state.studyOpen = !state.studyOpen;
+        renderInspector();
+      });
+    }
+
+    const copyStudyPromptBtn = document.getElementById('copyStudyPromptBtn');
+    if (copyStudyPromptBtn) {
+      copyStudyPromptBtn.addEventListener('click', async () => {
+        const qInput = document.getElementById('studyQuestionInput');
+        const qText = qInput ? qInput.value.trim() : '';
+        const promptText = buildClientStudyPrompt(node, qText);
+        try {
+          await navigator.clipboard.writeText(promptText);
+          copyStudyPromptBtn.textContent = t('copiedBtn');
+          setTimeout(() => { copyStudyPromptBtn.textContent = t('copyStudyBtn'); }, 1400);
+        } catch {
+          copyStudyPromptBtn.textContent = t('errorBtn');
+        }
+      });
+    }
+
+    const studyProviderSelect = document.getElementById('studyProviderSelect');
+    if (studyProviderSelect) {
+      studyProviderSelect.addEventListener('change', (e) => {
+        state.studyProvider = e.target.value;
+      });
+    }
+
+    const studyAskForm = document.getElementById('studyAskForm');
+    if (studyAskForm) {
+      studyAskForm.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const qInput = document.getElementById('studyQuestionInput');
+        const askBtn = document.getElementById('studyAskBtn');
+        const question = qInput ? qInput.value.trim() : '';
+        askBtn.disabled = true;
+        askBtn.textContent = t('askingBtn');
+        try {
+          const res = await fetch('/api/study', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              target: node.slug,
+              provider: state.studyProvider,
+              language: state.lang,
+              question,
+            }),
+          });
+          const data = await res.json();
+          studyCache.set(node.id, data);
+          renderInspector();
+          return;
+        } catch (err) {
+          studyCache.set(node.id, { ok: false, error: err.message || 'Request failed' });
+          renderInspector();
+        }
+      });
+    }
+
+    const takeawayForm = document.getElementById('takeawayForm');
+    if (takeawayForm) {
+      takeawayForm.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const input = document.getElementById('takeawayInput');
+        const submitBtn = document.getElementById('takeawaySubmitBtn');
+        const summary = input ? input.value.trim() : '';
+        submitBtn.disabled = true;
+        submitBtn.textContent = t('savingBtn');
+        try {
+          const res = await fetch('/api/takeaway', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ target: node.slug, summary, verify: true }),
+          });
+          const data = await res.json();
+          if (data && data.ok && data.dataset) {
+            applyDataset(data.dataset);
+            state.studyOpen = false;
+            render();
+            return;
+          }
+        } catch {}
+        submitBtn.disabled = false;
+        submitBtn.textContent = t('errorBtn');
+      });
+    }
 
     const drawerBackBtn = document.getElementById('drawerBackBtn');
     if (drawerBackBtn) {

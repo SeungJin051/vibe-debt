@@ -489,3 +489,61 @@ export function appendGuardrailToBody(body, rule, language = 'en') {
   const out = lines.join('\n');
   return out.endsWith('\n') ? out : `${out}\n`;
 }
+
+/**
+ * Safely append a user's personal takeaway under `## My Notes & Trade-offs` (or Korean equivalent)
+ * without touching content inside <!-- vibedebt:auto:start --> ... <!-- vibedebt:auto:end -->.
+ */
+export function appendTakeawayToBody(body, noteText, language = 'en') {
+  const cleanNote = String(noteText || '')
+    .replace(/\r?\n/g, ' ')
+    .replace(/^[-*]\s+/, '')
+    .trim();
+  if (!cleanNote) {
+    throw new Error('Takeaway note cannot be empty.');
+  }
+
+  const normalized = String(body || '').replace(/\r\n/g, '\n');
+  const lines = normalized.split('\n');
+  let sectionHeaderIdx = -1;
+  let insertIdx = -1;
+
+  for (let i = 0; i < lines.length; i += 1) {
+    const trimmed = lines[i].trim();
+    if (/^##\s+/.test(trimmed)) {
+      if (sectionHeaderIdx !== -1) {
+        insertIdx = i;
+        break;
+      }
+      const heading = trimmed.replace(/^##\s+/, '').toLowerCase();
+      if (
+        heading.includes('my notes') ||
+        heading.includes('trade-off') ||
+        heading.includes('내 메모') ||
+        heading.includes('트레이드오프')
+      ) {
+        sectionHeaderIdx = i;
+      }
+    }
+  }
+
+  const bulletLine = `- ${cleanNote}`;
+  if (sectionHeaderIdx === -1) {
+    const heading = language === 'ko' ? '## 내 메모 & 트레이드오프' : '## My Notes & Trade-offs';
+    const base = normalized.trimEnd();
+    return `${base}\n\n${heading}\n${bulletLine}\n`;
+  }
+
+  if (insertIdx === -1) {
+    const base = normalized.trimEnd();
+    return `${base}\n${bulletLine}\n`;
+  }
+
+  let pos = insertIdx;
+  while (pos > sectionHeaderIdx + 1 && lines[pos - 1].trim() === '') {
+    pos -= 1;
+  }
+  lines.splice(pos, 0, bulletLine);
+  const out = lines.join('\n');
+  return out.endsWith('\n') ? out : `${out}\n`;
+}
