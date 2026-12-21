@@ -52,9 +52,9 @@ In whichever AI coding tool you use, ask normally:
 
 As notes are written to `~/.vibedebt/atlas/`, the browser view refreshes automatically over SSE.
 
-Inside the viewer:
-- **Map**: 5-column layout (`Frontend`, `Flows & API`, `Backend`, `Infra & DB`, `Concepts`) with pan/zoom, draggable cards, 2-hop focus, `▶ Play flow` (`T`), and a responsive list view for narrow screens.
-- **Infra & DB**: server/region cards, interactive SVG table ERD (hover a table to trace foreign keys), and CI/CD stage tracks parsed from repo configs (credentials and `.env` values are never recorded).
+Inside the viewer (strictly 2 views — **Graph** and **Docs**):
+- **Graph**: full-bleed parametric node canvas (infinite drafting grid, input/output port sockets, group backplates, smooth S-curve wires that follow dragged nodes at 60fps, smooth wheel & pinch zoom, `▶ Play flow` (`T`)). Click a node for a slide-over quick inspector; double-click to open its full doc.
+- **Docs**: grouped documentation sidebar with a full-width Markdown reader, embedded interactive SVG table ERD (on schema docs), CI/CD stage tracks (on pipeline docs), clickable `file:line` IDE links, and a `View in Graph →` jump button.
 - **Explain (`S`)**: works with any AI. Click `Copy prompt` to paste a grounded 2-minute walkthrough request into any chat, or run directly against a detected local CLI (`claude`, `codex`, `gemini`, or `--tutor-cmd "ollama run ..."`). Write a 1-line summary in your own words to save it to your notes and mark the item understood (`N` jumps to the next unreviewed item).
 - **Rules for AI**: add legacy traps or "don't touch this" rules inline. They are saved in Markdown and injected on `SessionStart` (`hooks.json`), ranked by the files you are currently editing.
 
