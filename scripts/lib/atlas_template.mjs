@@ -39,32 +39,31 @@ export function renderAtlasHtml(dataset) {
 <style>
   :root {
     --bg: #0a0a0c;
-    --canvas-bg: #0e0e12;
-    --grid-minor: rgba(255, 255, 255, 0.12);
-    --grid-major: rgba(255, 255, 255, 0.085);
-    --group-fill: rgba(255, 255, 255, 0.028);
-    --group-stroke: rgba(255, 255, 255, 0.14);
-    --surface: #16161c;
-    --surface-2: #1c1c24;
-    --surface-hover: #20202a;
-    --surface-active: #262632;
-    --port-rail: #101015;
+    --canvas-bg: #0d0d10;
+    --grid-minor: rgba(255, 255, 255, 0.085);
+    --grid-major: rgba(255, 255, 255, 0.045);
+    --group-fill: rgba(255, 255, 255, 0.022);
+    --group-stroke: rgba(255, 255, 255, 0.055);
+    --surface: #15151a;
+    --surface-2: #1b1b22;
+    --surface-hover: #1f1f28;
+    --surface-active: #252530;
+    --port-rail: #101014;
     --code-bg: #16161b;
     --backdrop: rgba(0, 0, 0, 0.45);
-    --line: #272730;
-    --line-strong: #40404e;
+    --line: #26262f;
+    --line-strong: #3c3c49;
     --line-focus: #ffffff;
     --ink: #f4f4f5;
     --ink-2: #b4b4be;
-    --ink-3: #828290;
-    --ink-4: #5a5a66;
-    --wire: #7c7c8e;
-    --wire-casing: rgba(255, 255, 255, 0.12);
-    --wire-casing-hi: rgba(255, 255, 255, 0.28);
+    --ink-3: #7e7e8c;
+    --ink-4: #565662;
+    --wire: #828294;
+    --wire-casing-hi: rgba(255, 255, 255, 0.22);
     --wire-mid: #9a9aac;
     --wire-active: #ffffff;
-    --port-bg: #0e0e12;
-    --port-stroke: #8c8ca0;
+    --port-bg: #0d0d10;
+    --port-stroke: #6e6e80;
     --port-active: #ffffff;
     --pulse: #ffffff;
     --verified: #f4f4f5;
@@ -74,24 +73,24 @@ export function renderAtlasHtml(dataset) {
     --warn-bg: #17140f;
     --hud-bg: rgba(16, 16, 22, 0.9);
     --drawer-shadow: -16px 0 48px rgba(0, 0, 0, 0.58);
-    --node-shadow: drop-shadow(0 6px 16px rgba(0, 0, 0, 0.48));
-    --node-shadow-hi: drop-shadow(0 12px 28px rgba(0, 0, 0, 0.68));
+    --node-shadow: drop-shadow(0 5px 14px rgba(0, 0, 0, 0.44));
+    --node-shadow-hi: drop-shadow(0 10px 24px rgba(0, 0, 0, 0.65));
     --font-sans: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", "Apple SD Gothic Neo", "Noto Sans KR", sans-serif;
     --font-mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Monaco, Consolas, monospace;
   }
 
   [data-theme="light"] {
     --bg: #f6f5f1;
-    --canvas-bg: #ecebe5;
-    --grid-minor: rgba(24, 24, 27, 0.15);
-    --grid-major: rgba(24, 24, 27, 0.11);
-    --group-fill: rgba(24, 24, 27, 0.032);
-    --group-stroke: rgba(24, 24, 27, 0.15);
+    --canvas-bg: #efeee8;
+    --grid-minor: rgba(24, 24, 27, 0.11);
+    --grid-major: rgba(24, 24, 27, 0.065);
+    --group-fill: rgba(24, 24, 27, 0.028);
+    --group-stroke: rgba(24, 24, 27, 0.075);
     --surface: #ffffff;
-    --surface-2: #f5f4ef;
+    --surface-2: #f6f5f0;
     --surface-hover: #f2f1ec;
     --surface-active: #eae8e1;
-    --port-rail: #efeee9;
+    --port-rail: #f0efe9;
     --code-bg: #f2f1ed;
     --backdrop: rgba(24, 24, 27, 0.22);
     --line: #dfddd6;
@@ -102,12 +101,11 @@ export function renderAtlasHtml(dataset) {
     --ink-3: #71717a;
     --ink-4: #a1a1aa;
     --wire: #6f6d66;
-    --wire-casing: rgba(24, 24, 27, 0.11);
-    --wire-casing-hi: rgba(24, 24, 27, 0.22);
+    --wire-casing-hi: rgba(24, 24, 27, 0.16);
     --wire-mid: #52504a;
     --wire-active: #18181b;
     --port-bg: #ffffff;
-    --port-stroke: #6f6d66;
+    --port-stroke: #8a8880;
     --port-active: #18181b;
     --pulse: #18181b;
     --verified: #18181b;
@@ -117,8 +115,8 @@ export function renderAtlasHtml(dataset) {
     --warn-bg: #faf6ee;
     --hud-bg: rgba(255, 255, 255, 0.92);
     --drawer-shadow: -14px 0 40px rgba(24, 24, 27, 0.14);
-    --node-shadow: drop-shadow(0 4px 10px rgba(24, 24, 27, 0.09));
-    --node-shadow-hi: drop-shadow(0 8px 20px rgba(24, 24, 27, 0.16));
+    --node-shadow: drop-shadow(0 4px 10px rgba(24, 24, 27, 0.08));
+    --node-shadow-hi: drop-shadow(0 8px 20px rgba(24, 24, 27, 0.15));
   }
 
   * { box-sizing: border-box; }
@@ -340,71 +338,69 @@ export function renderAtlasHtml(dataset) {
     height: 100%;
   }
 
-  /* Grasshopper Group Backplates */
+  /* Grasshopper Group Backplates (calm surface fill, no competing dashes) */
   .gh-group-box {
     fill: var(--group-fill);
     stroke: var(--group-stroke);
-    stroke-width: 1.15;
-    stroke-dasharray: 5 4;
+    stroke-width: 1;
     rx: 14;
   }
   .gh-group-label {
-    fill: var(--ink-2);
+    fill: var(--ink-3);
     font-family: var(--font-mono);
-    font-size: 11px;
+    font-size: 10.5px;
     font-weight: 600;
     letter-spacing: 0.06em;
     text-transform: uppercase;
   }
 
-  /* Grasshopper Double-Sleeved Parametric Wires */
+  /* Grasshopper Faint-at-Rest / Bold-on-Focus Parametric Wires */
   .gh-wire-casing {
     fill: none;
-    stroke: var(--wire-casing);
-    stroke-width: 7.5;
+    stroke: var(--wire-casing-hi);
+    stroke-width: 7;
     stroke-linecap: round;
+    opacity: 0;
     pointer-events: none;
-    transition: stroke 0.22s ease, opacity 0.22s ease;
+    transition: opacity 0.2s ease;
   }
-  .gh-wire-casing.highlight { stroke: var(--wire-casing-hi); }
-  .gh-wire-casing.dim { opacity: 0.14; }
+  .gh-wire-casing.highlight { opacity: 1; }
+  .gh-wire-casing.dim { opacity: 0; }
 
   .graph-edge {
     fill: none;
     stroke: var(--wire);
-    stroke-width: 2.1;
+    stroke-width: 1.35;
     stroke-linecap: round;
-    opacity: 0.92;
-    transition: opacity 0.24s cubic-bezier(0.22, 1, 0.36, 1), stroke 0.2s ease, stroke-width 0.2s ease;
+    opacity: 0.28;
+    transition: opacity 0.22s cubic-bezier(0.22, 1, 0.36, 1), stroke 0.2s ease, stroke-width 0.2s ease;
   }
-  .graph-edge.concept-edge { stroke-dasharray: 5 5; }
-  .graph-edge.hop-2 { opacity: 0.52; stroke: var(--wire-mid); }
-  .graph-edge.dim { opacity: 0.12; }
+  .graph-edge.concept-edge { opacity: 0.2; }
+  .graph-edge.hop-2 { opacity: 0.32; stroke: var(--wire-mid); }
+  .graph-edge.dim { opacity: 0.06; }
+  .graph-edge.focus-hidden { opacity: 0.025; pointer-events: none; }
   .graph-edge.highlight {
     stroke: var(--wire-active);
-    stroke-width: 2.6;
+    stroke-width: 2.35;
     opacity: 1;
   }
 
   .graph-edge-stream {
     fill: none;
     stroke: var(--pulse);
-    stroke-width: 2.2;
+    stroke-width: 2;
     stroke-dasharray: 4 28;
     stroke-linecap: round;
     opacity: 0;
     pointer-events: none;
-    transition: opacity 0.22s ease;
-  }
-  .graph-edge-stream.ambient {
-    opacity: 0.26;
-    animation: wire-flow 2.8s linear infinite;
+    transition: opacity 0.2s ease;
   }
   .graph-edge-stream.active {
-    opacity: 0.95;
-    animation: wire-flow 1.25s linear infinite;
+    opacity: 0.92;
+    animation: wire-flow 1.3s linear infinite;
   }
-  .graph-edge-stream.dim {
+  .graph-edge-stream.dim,
+  .graph-edge-stream.focus-hidden {
     opacity: 0 !important;
   }
 
@@ -443,13 +439,14 @@ export function renderAtlasHtml(dataset) {
   .graph-node {
     cursor: grab;
     filter: var(--node-shadow);
-    transition: opacity 0.24s cubic-bezier(0.22, 1, 0.36, 1);
-    animation: node-fade-in 0.26s ease both;
+    transition: opacity 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+    animation: node-fade-in 0.24s ease both;
   }
   .graph-node:hover { filter: var(--node-shadow-hi); }
   .graph-node.dragging { cursor: grabbing; filter: var(--node-shadow-hi); }
-  .graph-node.hop-2 { opacity: 0.62; }
-  .graph-node.dim { opacity: 0.18; }
+  .graph-node.hop-2 { opacity: 0.56; }
+  .graph-node.dim { opacity: 0.16; }
+  .graph-node.focus-hidden { opacity: 0.05; pointer-events: none; }
 
   .gh-card-body {
     fill: var(--surface);
@@ -1169,6 +1166,8 @@ export function renderAtlasHtml(dataset) {
       relRunsOn: 'runs on',
       relCalls: 'calls',
       traceBtn: '▶ Play flow',
+      focusBtn: 'Focus',
+      titleFocus: 'Isolate only nodes connected to the selected item (F)',
       fitBtn: 'Fit',
       resetBtn: 'Tidy',
       ghHint: 'Drag nodes · Scroll to zoom · Double-click to read doc',
@@ -1280,6 +1279,8 @@ export function renderAtlasHtml(dataset) {
       relRunsOn: '실행 환경',
       relCalls: '호출',
       traceBtn: '▶ 흐름 재생',
+      focusBtn: '집중',
+      titleFocus: '선택한 항목과 연결된 흐름만 집중해서 보기 (F)',
       fitBtn: '화면 맞춤',
       resetBtn: '자동 정렬',
       ghHint: '드래그 이동 · 휠 줌 · 더블클릭으로 문서 열기',
@@ -1414,6 +1415,7 @@ export function renderAtlasHtml(dataset) {
     filter: 'all',
     search: '',
     drawerOpen: false, // Quick slide-over drawer on Graph view
+    focusMode: false, // Isolate 1-hop connections of selected/hovered node
     tocOpen: false, // Mobile sidebar drawer on Docs view
     studyOpen: false,
     studyProvider: DATA.tutorProvider || 'auto',
@@ -2197,14 +2199,13 @@ export function renderAtlasHtml(dataset) {
       }
     }
 
-    const activeId = state.hoveredId || (state.drawerOpen && visibleIds.has(state.selectedId) ? state.selectedId : null);
+    const activeId = state.hoveredId || ((state.drawerOpen || state.focusMode) && visibleIds.has(state.selectedId) ? state.selectedId : null);
     const depths = computeHopDepths(activeId, graphEdges);
 
     const laneNames = currentLaneNames();
     const parts = [
       '<div class="gh-stage">',
       '<div class="gh-floating-filters" id="ghFilterBar">' + renderFilterPillsHtml(true) + '</div>',
-      '<div class="gh-hint-pill">' + esc(t('ghHint')) + '</div>',
       '<div class="gh-viewport" id="ontologyViewport">',
       '<svg class="gh-svg" id="ontologySvg">',
       '<g id="ontologyWorld" transform="translate(' + cam.x + ',' + cam.y + ') scale(' + cam.scale + ')">',
@@ -2235,7 +2236,7 @@ export function renderAtlasHtml(dataset) {
     });
     parts.push('</g>');
 
-    // Silky Grasshopper Wires (outer casing + core Bezier + ambient/active flowing pulse + pill label)
+    // Faint-at-Rest / Bold-on-Focus Grasshopper Wires
     parts.push('<g id="edgesLayer">');
     for (const e of graphEdges) {
       const a = nodePos.get(e.source);
@@ -2247,17 +2248,16 @@ export function renderAtlasHtml(dataset) {
       const isDirect = Boolean(activeId && (e.source === activeId || e.target === activeId));
       const dS = depths.get(e.source);
       const dT = depths.get(e.target);
-      const isHop2 = Boolean(activeId && !isDirect && dS !== undefined && dT !== undefined);
-      const isDim = Boolean(activeId && !isDirect && !isHop2);
-      const stateCls = isDirect ? 'highlight' : isHop2 ? 'hop-2' : isDim ? 'dim' : '';
-      const srcNode = nodeById.get(e.source);
-      const isPrimaryFlow = Boolean(srcNode && (srcNode.type === 'flow' || srcNode.layers.includes('fe')));
-      const streamCls = isDirect ? 'active' : isDim ? 'dim' : isPrimaryFlow ? 'ambient' : '';
+      const isHop2 = Boolean(activeId && !state.focusMode && !isDirect && dS !== undefined && dT !== undefined);
+      const isFocusHidden = Boolean(state.focusMode && activeId && !isDirect);
+      const isDim = Boolean(!isFocusHidden && activeId && !isDirect && !isHop2);
+      const stateCls = isDirect ? 'highlight' : isFocusHidden ? 'focus-hidden' : isHop2 ? 'hop-2' : isDim ? 'dim' : '';
+      const streamCls = isDirect ? 'active' : isFocusHidden ? 'focus-hidden' : isDim ? 'dim' : '';
       const pillW = Math.max(50, e.label.length * 6.8 + 18);
 
       parts.push(
         '<path class="gh-wire-casing ' + stateCls + '" data-casing-src="' + esc(e.source) + '" data-casing-tgt="' + esc(e.target) + '" d="' + geom.d + '" />',
-        '<path class="graph-edge ' + (e.isConcept ? 'concept-edge ' : '') + stateCls + '" data-edge-src="' + esc(e.source) + '" data-edge-tgt="' + esc(e.target) + '" data-sy="' + sy.toFixed(1) + '" data-ty="' + ty.toFixed(1) + '" data-arch="' + (e.archDir || 0) + '" data-primary="' + (isPrimaryFlow ? '1' : '0') + '" d="' + geom.d + '" />',
+        '<path class="graph-edge ' + (e.isConcept ? 'concept-edge ' : '') + stateCls + '" data-edge-src="' + esc(e.source) + '" data-edge-tgt="' + esc(e.target) + '" data-sy="' + sy.toFixed(1) + '" data-ty="' + ty.toFixed(1) + '" data-arch="' + (e.archDir || 0) + '" d="' + geom.d + '" />',
         '<path class="graph-edge-stream ' + streamCls + '" data-stream-src="' + esc(e.source) + '" data-stream-tgt="' + esc(e.target) + '" d="' + geom.d + '" />',
         '<rect class="edge-rel-pill-bg ' + (isDirect ? 'show' : '') + '" data-pill-src="' + esc(e.source) + '" data-pill-tgt="' + esc(e.target) + '" x="' + (geom.lx - pillW / 2).toFixed(1) + '" y="' + (geom.ly - 9).toFixed(1) + '" width="' + pillW.toFixed(1) + '" height="18" />',
         '<text class="edge-rel-label ' + (isDirect ? 'show' : '') + '" data-label-src="' + esc(e.source) + '" data-label-tgt="' + esc(e.target) + '" x="' + geom.lx.toFixed(1) + '" y="' + geom.ly.toFixed(1) + '">' + esc(e.label) + '</text>'
@@ -2269,9 +2269,14 @@ export function renderAtlasHtml(dataset) {
     parts.push('<g id="nodesLayer">');
     visible.forEach((node, idx) => {
       const p = nodePos.get(node.id);
-      const isSelected = node.id === state.selectedId && state.drawerOpen;
+      const isSelected = node.id === state.selectedId && (state.drawerOpen || state.focusMode);
       const depth = depths.get(node.id);
-      const depthCls = activeId ? (depth === 0 || depth === 1 ? '' : depth === 2 ? 'hop-2' : 'dim') : '';
+      const isFocusHidden = Boolean(state.focusMode && activeId && depth !== 0 && depth !== 1);
+      const depthCls = isFocusHidden
+        ? 'focus-hidden'
+        : activeId
+          ? (depth === 0 || depth === 1 ? '' : depth === 2 ? 'hop-2' : 'dim')
+          : '';
       const isDraft = node.status !== 'verified';
       const displayTitle = node.title.replace(/^(Flow|Module|Architecture|Infra|Schema|Pipeline):\\s*/i, '').trim();
       const titleTrim = displayTitle.length > 27 ? displayTitle.slice(0, 26) + '…' : displayTitle;
@@ -2296,7 +2301,6 @@ export function renderAtlasHtml(dataset) {
         '<g class="graph-node ' + (isSelected ? 'selected ' : '') + (isDraft ? 'draft ' : '') + depthCls + '" style="animation-delay:' + (idx * 22) + 'ms" data-node-id="' + esc(node.id) + '" transform="translate(' + p.x + ',' + p.y + ')">',
         '<rect class="gh-card-body" width="' + NODE_W + '" height="' + NODE_H + '" />',
         '<rect class="gh-card-header" x="1" y="1" width="' + (NODE_W - 2) + '" height="27" rx="9" />',
-        // Left & right recessed Grasshopper port rails
         '<rect class="gh-port-rail" x="1" y="28" width="9" height="' + (NODE_H - 29) + '" rx="2" />',
         '<rect class="gh-port-rail" x="' + (NODE_W - 10) + '" y="28" width="9" height="' + (NODE_H - 29) + '" rx="2" />',
         '<line class="gh-card-divider" x1="1" y1="28" x2="' + (NODE_W - 1) + '" y2="28" />',
@@ -2317,6 +2321,7 @@ export function renderAtlasHtml(dataset) {
       '<div class="trace-toast" id="traceToast"></div>',
       '<div class="canvas-hud">',
         '<button class="hud-btn" id="traceBtn" title="' + esc(t('titleTrace')) + '">' + esc(t('traceBtn')) + '</button>',
+        '<button class="hud-btn ' + (state.focusMode ? 'active' : '') + '" id="focusBtn" title="' + esc(t('titleFocus')) + '">' + esc(t('focusBtn')) + '</button>',
         '<span class="hud-sep"></span>',
         '<button class="hud-btn" id="zoomOutBtn" title="' + esc(t('titleZoomOut')) + '">−</button>',
         '<span class="hud-btn" id="zoomPct" style="cursor:default">' + Math.round(cam.scale * 100) + '%</span>',
@@ -2354,7 +2359,6 @@ export function renderAtlasHtml(dataset) {
         sy: Number(edgeEl.getAttribute('data-sy') || NODE_H * 0.62),
         ty: Number(edgeEl.getAttribute('data-ty') || NODE_H * 0.62),
         archDir: Number(edgeEl.getAttribute('data-arch') || 0),
-        isPrimary: edgeEl.getAttribute('data-primary') === '1',
         casingEl: casingEls[i] || null,
         edgeEl,
         streamEl: streamEls[i] || null,
@@ -2406,26 +2410,31 @@ export function renderAtlasHtml(dataset) {
 
   function updateGraphHighlight() {
     if (traceActive) return;
-    const activeId = state.hoveredId || (state.drawerOpen && graphCache.visibleIds.has(state.selectedId) ? state.selectedId : null);
+    const focusBtn = document.getElementById('focusBtn');
+    if (focusBtn) focusBtn.classList.toggle('active', state.focusMode);
+
+    const activeId = state.hoveredId || ((state.drawerOpen || state.focusMode) && graphCache.visibleIds.has(state.selectedId) ? state.selectedId : null);
     const depths = computeHopDepths(activeId, graphCache.edges);
 
     for (const entry of graphCache.edgeDomList) {
       const s = entry.source;
       const tg = entry.target;
       const isDirect = Boolean(activeId && (s === activeId || tg === activeId));
-      const isHop2 = Boolean(activeId && !isDirect && depths.has(s) && depths.has(tg));
-      const isDim = Boolean(activeId && !isDirect && !isHop2);
+      const isHop2 = Boolean(activeId && !state.focusMode && !isDirect && depths.has(s) && depths.has(tg));
+      const isFocusHidden = Boolean(state.focusMode && activeId && !isDirect);
+      const isDim = Boolean(!isFocusHidden && activeId && !isDirect && !isHop2);
       entry.edgeEl.classList.toggle('highlight', isDirect);
       entry.edgeEl.classList.toggle('hop-2', isHop2);
       entry.edgeEl.classList.toggle('dim', isDim);
+      entry.edgeEl.classList.toggle('focus-hidden', isFocusHidden);
       if (entry.casingEl) {
         entry.casingEl.classList.toggle('highlight', isDirect);
-        entry.casingEl.classList.toggle('dim', isDim);
+        entry.casingEl.classList.toggle('dim', isDim || isFocusHidden);
       }
       if (entry.streamEl) {
         entry.streamEl.classList.toggle('active', isDirect);
-        entry.streamEl.classList.toggle('ambient', Boolean(!activeId && entry.isPrimary));
         entry.streamEl.classList.toggle('dim', isDim);
+        entry.streamEl.classList.toggle('focus-hidden', isFocusHidden);
       }
       if (entry.pillEl) entry.pillEl.classList.toggle('show', isDirect);
       if (entry.labelEl) entry.labelEl.classList.toggle('show', isDirect);
@@ -2433,9 +2442,11 @@ export function renderAtlasHtml(dataset) {
 
     for (const item of graphCache.nodeDomList) {
       const d = depths.get(item.id);
-      item.el.classList.toggle('selected', state.drawerOpen && item.id === state.selectedId);
-      item.el.classList.toggle('hop-2', Boolean(activeId && d === 2));
-      item.el.classList.toggle('dim', Boolean(activeId && d === undefined));
+      const isFocusHidden = Boolean(state.focusMode && activeId && d !== 0 && d !== 1);
+      item.el.classList.toggle('selected', (state.drawerOpen || state.focusMode) && item.id === state.selectedId);
+      item.el.classList.toggle('hop-2', Boolean(!isFocusHidden && activeId && d === 2));
+      item.el.classList.toggle('dim', Boolean(!isFocusHidden && activeId && d === undefined));
+      item.el.classList.toggle('focus-hidden', isFocusHidden);
     }
   }
 
@@ -2625,6 +2636,7 @@ export function renderAtlasHtml(dataset) {
     const fitBtn = document.getElementById('fitBtn');
     const resetBtn = document.getElementById('resetLayoutBtn');
     const traceBtn = document.getElementById('traceBtn');
+    const focusBtn = document.getElementById('focusBtn');
 
     if (zoomInBtn) {
       zoomInBtn.addEventListener('click', () => {
@@ -2657,6 +2669,16 @@ export function renderAtlasHtml(dataset) {
       });
     }
     if (traceBtn) traceBtn.addEventListener('click', runFlowTrace);
+    if (focusBtn) {
+      focusBtn.addEventListener('click', () => {
+        state.focusMode = !state.focusMode;
+        if (state.focusMode && (!state.selectedId || !graphCache.visibleIds.has(state.selectedId))) {
+          state.selectedId = graphCache.nodeDomList[0] ? graphCache.nodeDomList[0].id : null;
+        }
+        updateGraphHighlight();
+        if (state.focusMode && state.selectedId) focusNodeCamera(state.selectedId);
+      });
+    }
 
     if (!cam.initialized) {
       requestAnimationFrame(() => fitCamera(false));
@@ -3665,6 +3687,9 @@ export function renderAtlasHtml(dataset) {
         state.drawerOpen = false;
         renderQuickDrawer();
         updateGraphHighlight();
+      } else if (state.focusMode) {
+        state.focusMode = false;
+        updateGraphHighlight();
       } else if (state.tocOpen) {
         state.tocOpen = false;
         document.getElementById('docsSidebar')?.classList.remove('open');
@@ -3692,6 +3717,14 @@ export function renderAtlasHtml(dataset) {
     } else if (k === 't' && state.tab === 'graph') {
       e.preventDefault();
       runFlowTrace();
+    } else if (k === 'f' && state.tab === 'graph') {
+      e.preventDefault();
+      state.focusMode = !state.focusMode;
+      if (state.focusMode && (!state.selectedId || !graphCache.visibleIds.has(state.selectedId))) {
+        state.selectedId = graphCache.nodeDomList[0] ? graphCache.nodeDomList[0].id : null;
+      }
+      updateGraphHighlight();
+      if (state.focusMode && state.selectedId) focusNodeCamera(state.selectedId);
     }
   });
 
