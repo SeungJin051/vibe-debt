@@ -1166,6 +1166,7 @@ export function renderAtlasHtml(dataset) {
       relRunsOn: 'runs on',
       relCalls: 'calls',
       traceBtn: '▶ Play flow',
+      stopTraceBtn: '■ Stop',
       focusBtn: 'Focus',
       titleFocus: 'Isolate only nodes connected to the selected item (F)',
       fitBtn: 'Fit',
@@ -1279,6 +1280,7 @@ export function renderAtlasHtml(dataset) {
       relRunsOn: '실행 환경',
       relCalls: '호출',
       traceBtn: '▶ 흐름 재생',
+      stopTraceBtn: '■ 정지',
       focusBtn: '집중',
       titleFocus: '선택한 항목과 연결된 흐름만 집중해서 보기 (F)',
       fitBtn: '화면 맞춤',
@@ -1828,7 +1830,10 @@ export function renderAtlasHtml(dataset) {
     if (particle) particle.classList.remove('active');
     document.querySelectorAll('.graph-node.trace-lit').forEach((g) => g.classList.remove('trace-lit'));
     const traceBtn = document.getElementById('traceBtn');
-    if (traceBtn) traceBtn.classList.remove('active');
+    if (traceBtn) {
+      traceBtn.classList.remove('active');
+      traceBtn.textContent = t('traceBtn');
+    }
   }
 
   function runFlowTrace() {
@@ -1860,41 +1865,64 @@ export function renderAtlasHtml(dataset) {
 
     if (chainEdges.length === 0) return;
 
+    if (camAnimRaf) {
+      cancelAnimationFrame(camAnimRaf);
+      camAnimRaf = null;
+    }
+
     traceActive = true;
     const traceBtn = document.getElementById('traceBtn');
-    if (traceBtn) traceBtn.classList.add('active');
+    if (traceBtn) {
+      traceBtn.classList.add('active');
+      traceBtn.textContent = t('stopTraceBtn');
+    }
     const toast = document.getElementById('traceToast');
     const particle = document.getElementById('traceParticle');
+    const vp = document.getElementById('ontologyViewport');
+
+    const cleanTitle = (n) => (n ? n.title.replace(/^(Flow|Module|Architecture|Infra|Schema|Pipeline):\\s*/i, '').trim() : '');
+    const easeInOutCubic = (x) => (x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2);
 
     let stepIdx = 0;
+    let lastSetupStep = -1;
     let stepStart = performance.now();
-    const STEP_MS = 680;
+    const TRAVEL_MS = 1280;
+    const DWELL_MS = 720;
+    const STEP_MS = TRAVEL_MS + DWELL_MS;
 
     function tick(now) {
       if (!traceActive) return;
       if (stepIdx >= chainEdges.length) {
         stopTrace();
         updateGraphHighlight();
+        fitCamera(true);
         return;
       }
 
       const edge = chainEdges[stepIdx];
-      const progress = Math.min(1, (now - stepStart) / STEP_MS);
-      const eased = 1 - Math.pow(1 - progress, 3);
+      const elapsed = now - stepStart;
+      const travelProgress = Math.min(1, elapsed / TRAVEL_MS);
+      const eased = easeInOutCubic(travelProgress);
 
       const activeEntry = graphCache.edgeDomByKey.get(edge.source + '->' + edge.target);
       const edgeEl = activeEntry ? activeEntry.edgeEl : null;
 
-      if (progress < 0.08) {
+      if (lastSetupStep !== stepIdx) {
+        lastSetupStep = stepIdx;
         for (const entry of graphCache.edgeDomList) {
           const hit = entry.source === edge.source && entry.target === edge.target;
           entry.edgeEl.classList.toggle('highlight', hit);
           entry.edgeEl.classList.toggle('dim', !hit);
+          entry.edgeEl.classList.remove('focus-hidden');
           if (entry.casingEl) {
             entry.casingEl.classList.toggle('highlight', hit);
             entry.casingEl.classList.toggle('dim', !hit);
           }
-          if (entry.streamEl) entry.streamEl.classList.toggle('active', hit);
+          if (entry.streamEl) {
+            entry.streamEl.classList.toggle('active', hit);
+            entry.streamEl.classList.toggle('dim', !hit);
+            entry.streamEl.classList.remove('focus-hidden');
+          }
           if (entry.labelEl) entry.labelEl.classList.toggle('show', hit);
           if (entry.pillEl) entry.pillEl.classList.toggle('show', hit);
         }
@@ -1902,24 +1930,72 @@ export function renderAtlasHtml(dataset) {
           const lit = item.id === edge.source || item.id === edge.target;
           item.el.classList.toggle('trace-lit', lit);
           item.el.classList.toggle('dim', !lit);
+          item.el.classList.remove('focus-hidden');
         }
         if (toast) {
           const sn = nodeById.get(edge.source);
           const tn = nodeById.get(edge.target);
-          toast.textContent = (stepIdx + 1) + '/' + chainEdges.length + '  ' + (sn ? sn.slug : '') + ' — ' + edge.label + ' → ' + (tn ? tn.slug : '');
+          toast.textContent = (stepIdx + 1) + '/' + chainEdges.length + ' · ' + cleanTitle(sn) + ' — ' + edge.label + ' → ' + cleanTitle(tn);
           toast.classList.add('show');
         }
       }
 
+      let followX = null;
+      let followY = null;
       if (edgeEl && particle && typeof edgeEl.getTotalLength === 'function') {
         const len = edgeEl.getTotalLength();
         const pt = edgeEl.getPointAtLength(len * eased);
         particle.setAttribute('cx', pt.x.toFixed(1));
         particle.setAttribute('cy', pt.y.toFixed(1));
         particle.classList.add('active');
+        followX = pt.x;
+        followY = pt.y;
       }
 
-      if (progress >= 1) {
+      // Smoothly glide camera along the wire from source -> moving pulse -> target node
+      if (vp) {
+        const a = nodePos.get(edge.source);
+        const b = nodePos.get(edge.target);
+        if (a && b) {
+          const rect = vp.getBoundingClientRect();
+          const drawerOffset = state.drawerOpen && rect.width > 760 ? 220 : 0;
+          const availW = Math.max(240, rect.width - drawerOffset);
+          const availH = Math.max(220, rect.height - 72);
+
+          // Fit scale comfortably around source & target pair without over-zooming
+          const spanW = Math.abs(b.x - a.x) + NODE_W + 140;
+          const spanH = Math.abs(b.y - a.y) + NODE_H + 140;
+          const fitPair = Math.min(availW / spanW, availH / spanH);
+          const maxScale = rect.width < 640 ? 0.96 : 1.05;
+          const minScale = rect.width < 640 ? 0.56 : 0.78;
+          const goalScale = Math.max(minScale, Math.min(maxScale, fitPair * 1.08));
+
+          // Blend camera center smoothly between pulse position and target node center
+          const srcCx = a.x + NODE_W / 2;
+          const srcCy = a.y + NODE_H / 2;
+          const tgtCx = b.x + NODE_W / 2;
+          const tgtCy = b.y + NODE_H / 2;
+          const focusWorldX = followX !== null
+            ? followX * 0.65 + (srcCx + (tgtCx - srcCx) * eased) * 0.35
+            : srcCx + (tgtCx - srcCx) * eased;
+          const focusWorldY = followY !== null
+            ? followY * 0.65 + (srcCy + (tgtCy - srcCy) * eased) * 0.35
+            : srcCy + (tgtCy - srcCy) * eased;
+
+          const goalX = availW / 2 - focusWorldX * goalScale;
+          const goalY = rect.height / 2 - focusWorldY * goalScale;
+
+          cam.scale += (goalScale - cam.scale) * 0.055;
+          cam.x += (goalX - cam.x) * 0.085;
+          cam.y += (goalY - cam.y) * 0.085;
+          cam.targetX = cam.x;
+          cam.targetY = cam.y;
+          cam.targetScale = cam.scale;
+          applyCameraTransform();
+        }
+      }
+
+      if (elapsed >= STEP_MS) {
         stepIdx += 1;
         stepStart = now;
       }
@@ -2477,6 +2553,10 @@ export function renderAtlasHtml(dataset) {
     // Smooth wheel / trackpad zoom centered under cursor
     vp.addEventListener('wheel', (e) => {
       e.preventDefault();
+      if (traceActive) {
+        stopTrace();
+        updateGraphHighlight();
+      }
       const rect = vp.getBoundingClientRect();
       const mx = e.clientX - rect.left;
       const my = e.clientY - rect.top;
@@ -2491,6 +2571,10 @@ export function renderAtlasHtml(dataset) {
 
     vp.addEventListener('pointerdown', (e) => {
       if (e.target.closest('.canvas-hud')) return;
+      if (traceActive) {
+        stopTrace();
+        updateGraphHighlight();
+      }
       activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
 
       // 2-finger touch pinch-to-zoom
