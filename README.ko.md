@@ -1,4 +1,4 @@
-# vibedebt
+# vibe-debt
 
 [English](./README.md) | 한국어
 
@@ -8,16 +8,16 @@
 
 AI 코딩 에이전트 덕분에 기능은 빠르게 만들 수 있게 됐지만, PR이 머지되고 일주일만 지나도 정작 내 코드가 남의 코드처럼 느껴집니다. 채팅창에서 들은 설명은 세션이 끝나면 묻히고, 팀 레포에 문서를 커밋하자니 금방 낡아서 부담이 됩니다.
 
-`vibedebt`는 코드의 실행 흐름, 모듈 경계, 연결 관계를 `~/.vibedebt/atlas/`에 일반 마크다운으로 모아두고 브라우저에서 바로 볼 수 있는 읽기 전용 지도로 띄워줍니다. 외부 npm 패키지도 없고, 팀 레포에는 파일 하나 추가되지 않습니다.
+`vibe-debt`는 코드의 실행 흐름, 모듈 경계, 연결 관계를 `~/.vibedebt/atlas/`에 일반 마크다운으로 모아두고 브라우저에서 바로 볼 수 있는 읽기 전용 지도로 띄워줍니다. 외부 npm 패키지도 없고, 팀 레포에는 파일 하나 추가되지 않습니다.
 
-![vibedebt 뷰어 화면](docs/preview.png)
+![vibe-debt 뷰어 화면](docs/preview.png)
 
 ## 빠른 시작
 
 Node.js 22+만 있으면 됩니다 (`npm install` 불필요).
 
 ```bash
-git clone https://github.com/SeungJin051/vibedebt.git ~/.vibedebt/plugin
+git clone https://github.com/SeungJin051/vibe-debt.git ~/.vibedebt/plugin
 node ~/.vibedebt/plugin/bin/vibedebt.mjs setup
 
 cd /path/to/your-repo

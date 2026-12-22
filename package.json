@@ -8,7 +8,8 @@
     "node": ">=22.0.0"
   },
   "bin": {
-    "vibedebt": "./bin/vibedebt.mjs"
+    "vibedebt": "./bin/vibedebt.mjs",
+    "vibe-debt": "./bin/vibedebt.mjs"
   },
   "scripts": {
     "test": "node --test test/*.test.mjs",
@@ -21,12 +22,13 @@
     "codebase-map",
     "architecture",
     "comprehension-debt",
+    "vibe-debt",
     "vibedebt",
     "markdown",
     "obsidian"
   ],
   "repository": {
     "type": "git",
-    "url": "https://github.com/SeungJin051/vibedebt.git"
+    "url": "https://github.com/SeungJin051/vibe-debt.git"
   }
 }

@@ -9,23 +9,23 @@
 Install directly as a native Antigravity plugin (loads `plugin.json`, `rules/AGENTS.md`, and all 4 skills globally without touching any team repo):
 
 ```bash
-agy plugin install https://github.com/SeungJin051/vibedebt
+agy plugin install https://github.com/SeungJin051/vibe-debt
 ```
 
 Or install manually into your machine-local global config:
 
 ```bash
-git clone https://github.com/SeungJin051/vibedebt.git ~/.gemini/config/plugins/vibedebt
+git clone https://github.com/SeungJin051/vibe-debt.git ~/.gemini/config/plugins/vibedebt
 ```
 
 ---
 
 ## 2. One-Command Setup for Claude Code / Cursor / Codex / Antigravity
 
-Clone `vibedebt` once to a stable global path and run `setup`:
+Clone `vibe-debt` once to a stable global path and run `setup`:
 
 ```bash
-git clone https://github.com/SeungJin051/vibedebt.git ~/.vibedebt/plugin
+git clone https://github.com/SeungJin051/vibe-debt.git ~/.vibedebt/plugin
 node ~/.vibedebt/plugin/bin/vibedebt.mjs setup
 ```
 
