@@ -342,7 +342,7 @@ export function renderAtlasHtml(dataset) {
   .row-title { font-weight: 500; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .row-mono { font-family: var(--font-mono); font-size: 12px; color: var(--ink-3); white-space: nowrap; }
 
-  .page-wrap { flex: 1; overflow-y: auto; overflow-x: auto; padding: 22px 28px 60px; max-width: 920px; width: 100%; margin: 0 auto; user-select: text; }
+  .page-wrap { flex: 1; overflow-y: auto; overflow-x: auto; padding: 24px 36px 64px; max-width: 1040px; width: 100%; margin: 0 auto; user-select: text; }
   .page-h1 { font-size: 19px; font-weight: 600; margin: 0 0 4px; letter-spacing: -0.02em; }
   .page-sub { color: var(--ink-3); font-size: 13px; margin: 0 0 18px; }
 
@@ -358,6 +358,7 @@ export function renderAtlasHtml(dataset) {
   /* ==================== SPLITTER & WIDE 50:50 READ-ONLY PANE ==================== */
   .splitter { width: 4px; flex-shrink: 0; cursor: col-resize; background: transparent; transition: background 0.1s ease; }
   .splitter:hover, .splitter.dragging { background: rgba(255,255,255,0.22); }
+  .splitter.hidden { display: none; }
 
   .inspector {
     width: var(--insp-w); flex-shrink: 0;
@@ -386,6 +387,7 @@ export function renderAtlasHtml(dataset) {
     display: flex; flex-direction: column; gap: 8px;
   }
   .brief-summary { font-size: 13px; color: var(--ink); line-height: 1.55; }
+  .brief-summary code, .conn-desc code { font-family: var(--font-mono); font-size: 11.8px; background: var(--code-bg); border: 1px solid var(--border); padding: 0 4px; border-radius: 4px; color: var(--ink); }
   .brief-meta { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 
   /* Rich Markdown Reader Typography inside Reading Pane & Docs */
@@ -401,8 +403,9 @@ export function renderAtlasHtml(dataset) {
   .md-doc pre { background: var(--code-bg); border: 1px solid var(--border); border-radius: 6px; padding: 10px 12px; overflow-x: auto; margin: 8px 0 12px; max-width: 100%; }
   .md-doc pre code { border: none; padding: 0; background: transparent; white-space: pre; }
   .md-table-wrap { width: 100%; overflow-x: auto; margin: 8px 0 14px; border: 1px solid var(--border); border-radius: 6px; }
-  .md-doc table { width: 100%; border-collapse: collapse; font-size: 12.5px; min-width: 420px; }
-  .md-doc th, .md-doc td { border-bottom: 1px solid var(--border); border-right: 1px solid var(--border); padding: 7px 10px; text-align: left; vertical-align: top; }
+  .md-doc table { width: 100%; border-collapse: collapse; font-size: 12.5px; min-width: 560px; }
+  .md-doc th, .md-doc td { border-bottom: 1px solid var(--border); border-right: 1px solid var(--border); padding: 8px 11px; text-align: left; vertical-align: top; word-break: keep-all; }
+  .md-doc td:last-child { min-width: 220px; }
   .md-doc th:last-child, .md-doc td:last-child { border-right: none; }
   .md-doc tbody tr:last-child td { border-bottom: none; }
   .md-doc th { background: rgba(255,255,255,0.03); color: var(--ink); font-weight: 500; white-space: nowrap; }
@@ -417,6 +420,7 @@ export function renderAtlasHtml(dataset) {
     background: rgba(147,197,253,0.08); border: 1px solid rgba(147,197,253,0.2);
     padding: 1px 6px; border-radius: 4px; text-decoration: none; display: inline-block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   }
+  .md-doc td .code-ref { max-width: 340px; }
   .code-ref:hover { background: rgba(147,197,253,0.16); }
 
   /* Connection Contract Cards (Explaining WHY and WHAT flows across every edge) */
@@ -1265,8 +1269,10 @@ export function renderAtlasHtml(dataset) {
       banner.classList.add('hidden');
     }
 
+    const hideInsp = state.inspCollapsed || state.view === 'docs';
     document.getElementById('leftRail').classList.toggle('collapsed', state.railCollapsed);
-    document.getElementById('inspector').classList.toggle('collapsed', state.inspCollapsed);
+    document.getElementById('inspector').classList.toggle('collapsed', hideInsp);
+    document.getElementById('splitter')?.classList.toggle('hidden', hideInsp);
     renderLeftRail();
     renderStatusbar();
   }
@@ -1857,16 +1863,16 @@ export function renderAtlasHtml(dataset) {
         '</h2>' +
       '</div>' +
       '<div class="insp-body">' +
-        '<div><div class="sec-title">' + esc(state.lang === 'ko' ? '연결 설명 & 전달 계약' : 'Contract & Purpose') + '</div><div class="debt-box" style="color:var(--ink)">' + esc(detail) + '</div></div>' +
+        '<div><div class="sec-title">' + esc(state.lang === 'ko' ? '연결 설명 & 전달 계약' : 'Contract & Purpose') + '</div><div class="debt-box" style="color:var(--ink)">' + formatInline(detail) + '</div></div>' +
         (edge.anchor ? '<div><div class="sec-title">' + esc(state.lang === 'ko' ? '호출 코드 위치' : 'Code Anchor') + '</div><a class="code-ref" href="' + editorHref(edge.anchor.split(':')[0], edge.anchor.split(':')[1]) + '">' + esc(edge.anchor) + '</a></div>' : '') +
-        (edge.failure ? '<div><div class="sec-title">' + esc(state.lang === 'ko' ? '실패 시 전파' : 'Failure Mode') + '</div><div class="conn-fail" style="font-size:12.5px">' + esc(edge.failure) + '</div></div>' : '') +
+        (edge.failure ? '<div><div class="sec-title">' + esc(state.lang === 'ko' ? '실패 시 전파' : 'Failure Mode') + '</div><div class="conn-fail" style="font-size:12.5px">' + formatInline(edge.failure) + '</div></div>' : '') +
         '<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">' +
           '<div class="conn-card"><div class="sec-title" style="margin-bottom:4px">CALLER (SOURCE)</div>' +
             '<button class="conn-target" data-jn="' + esc(src.id) + '">' + nodeDotHtml(src) + esc(src.title) + '</button>' +
-            '<div class="conn-desc">' + esc(src.summary) + '</div></div>' +
+            '<div class="conn-desc">' + formatInline(src.summary) + '</div></div>' +
           '<div class="conn-card"><div class="sec-title" style="margin-bottom:4px">TARGET (CALLEE)</div>' +
             '<button class="conn-target" data-jn="' + esc(tgt.id) + '">' + nodeDotHtml(tgt) + esc(tgt.title) + '</button>' +
-            '<div class="conn-desc">' + esc(tgt.summary) + '</div></div>' +
+            '<div class="conn-desc">' + formatInline(tgt.summary) + '</div></div>' +
         '</div>' +
       '</div>';
 
@@ -1899,8 +1905,8 @@ export function renderAtlasHtml(dataset) {
             '<button class="conn-target" data-jn="' + esc(m.id) + '">' + nodeDotHtml(m) + '<span>' + esc(m.title) + '</span></button>' +
             '<span class="conn-dir in">← IN</span>' +
           '</div>' +
-          '<div class="conn-desc">' + esc(e.contract || m.summary) + '</div>' +
-          (e.failure ? '<div class="conn-fail">' + esc(e.failure) + '</div>' : '') +
+          '<div class="conn-desc">' + formatInline(e.contract || m.summary) + '</div>' +
+          (e.failure ? '<div class="conn-fail">' + formatInline(e.failure) + '</div>' : '') +
         '</div>';
       }),
       ...outEdges.map((e) => {
@@ -1911,8 +1917,8 @@ export function renderAtlasHtml(dataset) {
             '<button class="conn-target" data-jn="' + esc(m.id) + '">' + nodeDotHtml(m) + '<span>' + esc(m.title) + '</span></button>' +
             '<span class="conn-dir out">→ OUT</span>' +
           '</div>' +
-          '<div class="conn-desc">' + esc(e.contract || m.summary) + '</div>' +
-          (e.failure ? '<div class="conn-fail">' + esc(e.failure) + '</div>' : '') +
+          '<div class="conn-desc">' + formatInline(e.contract || m.summary) + '</div>' +
+          (e.failure ? '<div class="conn-fail">' + formatInline(e.failure) + '</div>' : '') +
         '</div>';
       }),
     ].filter(Boolean).join('');
@@ -1926,7 +1932,7 @@ export function renderAtlasHtml(dataset) {
         '<div class="sec-title" style="margin-bottom:2px"><span>' + esc(t('briefTitle')) + '</span>' +
           '<span style="font-family:var(--font-mono);font-weight:400">' + inEdges.length + ' IN · ' + outEdges.length + ' OUT' + ((n.sourceFiles || []).length ? ' · ' + n.sourceFiles.length + ' files' : '') + '</span>' +
         '</div>' +
-        (n.summary ? '<div class="brief-summary">' + esc(n.summary) + '</div>' : '') +
+        (n.summary ? '<div class="brief-summary">' + formatInline(n.summary) + '</div>' : '') +
         filesHtml +
       '</div>';
 
