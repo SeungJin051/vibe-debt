@@ -2,41 +2,40 @@
 
 English | [한국어](./README.ko.md)
 
-Read-only codebase ontology and architecture explorer for AI-assisted engineering,
-mapping any repository into plain Markdown outside your repo and compiling a single
-offline `atlas.html`, *so shipped code still feels like yours*.
+Map any codebase into plain Markdown outside the repository and browse it as a single offline `atlas.html`.
 
-Zero npm dependencies. Zero external CDNs. Zero files added to your team repo.
+## Why
 
-<img alt="vibedebt ontology viewer" src="docs/preview.png" width="100%" />
+AI coding agents make it easy to ship features fast, but a week later the code can feel like someone else wrote it. Explanations get buried in chat logs, and docs committed to a team repo go stale quickly.
+
+`vibedebt` keeps execution flows, module boundaries, and connection contracts in `~/.vibedebt/atlas/` as plain Markdown and renders a read-only ontology viewer in your browser — without installing npm packages or adding any files to your team repository.
+
+![vibedebt viewer](docs/preview.png)
 
 ## Quick start
 
-Requires Node.js 22+.
+Requires Node.js 22+ (no `npm install`).
 
 ```bash
 git clone https://github.com/SeungJin051/vibedebt.git ~/.vibedebt/plugin
 node ~/.vibedebt/plugin/bin/vibedebt.mjs setup
-cd /path/to/repo && node ~/.vibedebt/plugin/bin/vibedebt.mjs bootstrap && node ~/.vibedebt/plugin/bin/vibedebt.mjs
+
+cd /path/to/your-repo
+node ~/.vibedebt/plugin/bin/vibedebt.mjs bootstrap   # builds a static skeleton in ~1-2s
+node ~/.vibedebt/plugin/bin/vibedebt.mjs             # opens the live viewer in your browser
 ```
 
-Or try the offline MCP Gateway demo directly: `npm run demo`
+To inspect the built-in offline demo first:
+
+```bash
+npm run demo
+```
 
 ## Documentation
 
-Learn all about vibedebt with the following resources:
+- [Installation & Sync](./INSTALL.md) — Claude Code, Cursor, Codex, Antigravity setup, Obsidian / Git sync
+- [CLI, MCP & Shortcuts](./docs/reference.md) — Commands, built-in MCP server, viewer shortcuts, and invariants
 
-* [Installation & Sync](./INSTALL.md) — Antigravity, Claude Code, Codex, Cursor, MCP server, Obsidian & private Git sync
-* [CLI, MCP & Shortcuts Reference](./docs/reference.md) — Commands, viewer shortcuts, atlas layout, and deterministic invariants
-* [Live Demo Atlas](./examples/mcp-gateway-demo/repos/demo-mcp-gateway/atlas.html) — Self-contained offline HTML example
+## License
 
-<hr>
-
-<img alt="vibedebt cartographer emblem" src="docs/emblem.jpg" width="320" />
-
-> Technical debt lives in the codebase,<br>
-> vibe debt lives in your head.<br>
-> Plain Markdown outside the repo,<br>
-> one offline atlas to see the whole system.
-
-Released under the [MIT License](./LICENSE).
+[MIT](./LICENSE)
