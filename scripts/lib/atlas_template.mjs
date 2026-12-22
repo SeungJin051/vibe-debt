@@ -226,8 +226,9 @@ export function renderAtlasHtml(dataset) {
   .canvas-wrap.panning { cursor: grabbing; }
   .onto-svg { width: 100%; height: 100%; display: block; }
 
-  .region-guide-line { stroke: rgba(255,255,255,0.032); stroke-dasharray: 3 5; stroke-width: 1; }
-  .region-guide-lbl { fill: rgba(255,255,255,0.16); font-family: var(--font-mono); font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; pointer-events: none; }
+  .region-guide-line { stroke: rgba(255,255,255,0.085); stroke-dasharray: 4 5; stroke-width: 1; }
+  .region-guide-pill { fill: rgba(20, 22, 28, 0.92); stroke: rgba(255, 255, 255, 0.14); stroke-width: 1; pointer-events: none; }
+  .region-guide-lbl { fill: #d4d4d8; font-family: var(--font-mono); font-size: 11.5px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; pointer-events: none; }
 
   /* Hit target + visual directional Ontology edge */
   .obs-edge-hit { fill: none; stroke: transparent; stroke-width: 14; cursor: pointer; pointer-events: stroke; }
@@ -1506,10 +1507,14 @@ export function renderAtlasHtml(dataset) {
           '</defs>' +
           '<g id="ontoWorld" transform="translate(' + cam.x + ',' + cam.y + ') scale(' + cam.scale + ')">' +
             '<g id="guidesLayer">' +
-              activeLaneGuides.map((l) =>
-                '<line class="region-guide-line" x1="' + l.x + '" y1="' + Math.round(minY) + '" x2="' + l.x + '" y2="' + Math.round(maxY) + '" />' +
-                '<text class="region-guide-lbl" x="' + l.x + '" y="' + Math.round(minY - 12) + '" text-anchor="middle">' + esc(l[state.lang]) + '</text>'
-              ).join('') +
+              activeLaneGuides.map((l) => {
+                const lbl = l[state.lang] || l.id;
+                const pw = Math.max(96, lbl.length * 8.4 + 26);
+                const hy = Math.round(minY - 22);
+                return '<line class="region-guide-line" x1="' + l.x + '" y1="' + (hy + 12) + '" x2="' + l.x + '" y2="' + Math.round(maxY) + '" />' +
+                  '<rect class="region-guide-pill" x="' + (l.x - pw / 2).toFixed(1) + '" y="' + (hy - 11) + '" width="' + pw.toFixed(1) + '" height="22" rx="6" />' +
+                  '<text class="region-guide-lbl" x="' + l.x + '" y="' + (hy + 4) + '" text-anchor="middle">' + esc(lbl) + '</text>';
+              }).join('') +
             '</g>' +
             '<g id="edgesLayer">' +
               visEdges.map((e) => {
