@@ -139,7 +139,7 @@ vibedebt serve [--repo <dir>] [--port 4173] [--tutor-cmd "<cmd>"]
 
 </details>
 
-Keyboard shortcuts in the viewer: `/` or `Cmd/Ctrl+K` (search & recent), `1`/`2`/`3`/`Space` (Ontology / Flow / List / Full Docs), `J`/`K` (next/prev node), `E` (isolate 1-hop), `F` (fit canvas), `T` (play flow), `[`/`]` (toggle sidebars), `Alt+←`/`Alt+→` or browser Back/Forward (history), `Esc` (back/clear).
+Keyboard shortcuts in the viewer: `/` or `Cmd/Ctrl+K` (search & recent), `Cmd/Ctrl+B` / `[` (toggle left sidebar), `Cmd/Ctrl+Shift+B` / `]` (toggle right reading pane), `1`/`2`/`3`/`Space` (Ontology / Flow / List / Full Docs), `J`/`K` (next/prev node), `E` (isolate 1-hop), `F` (fit canvas), `T` (play flow), `Alt+←`/`Alt+→` or browser Back/Forward (history), `Esc` (back/clear).
 
 ---
 

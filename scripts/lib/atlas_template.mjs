@@ -477,7 +477,7 @@ export function renderAtlasHtml(dataset) {
 <div class="app">
   <header class="topbar" id="topbar">
     <div class="tb-l">
-      <button class="tb-btn" id="toggleRailBtn" title="Toggle sidebar ([)"></button>
+      <button class="tb-btn" id="toggleRailBtn" title="Toggle left sidebar (⌘B / [)"></button>
       <div class="nav-hist">
         <button class="hist-btn" id="histBackBtn" title="Back (Browser ← / Alt+←)" disabled></button>
         <button class="hist-btn" id="histFwdBtn" title="Forward (Browser → / Alt+→)" disabled></button>
@@ -505,7 +505,7 @@ export function renderAtlasHtml(dataset) {
         <span class="kbd">⌘K</span>
       </button>
       <button class="tb-btn" id="langBtn">${initialLang.toUpperCase()}</button>
-      <button class="tb-btn" id="toggleInspBtn" title="Toggle reading pane (])"></button>
+      <button class="tb-btn" id="toggleInspBtn" title="Toggle reading pane (⌘⇧B / ])"></button>
     </div>
   </header>
 
@@ -2320,7 +2320,15 @@ export function renderAtlasHtml(dataset) {
   });
 
   window.addEventListener('keydown', (e) => {
-    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); state.cmdOpen ? closeCmd() : openCmd(); return; }
+    const mod = e.metaKey || e.ctrlKey;
+    if (mod && (e.key.toLowerCase() === 'k' || e.code === 'KeyK')) { e.preventDefault(); state.cmdOpen ? closeCmd() : openCmd(); return; }
+    if (mod && (e.key.toLowerCase() === 'b' || e.code === 'KeyB')) {
+      e.preventDefault();
+      if (e.shiftKey) state.inspCollapsed = !state.inspCollapsed;
+      else state.railCollapsed = !state.railCollapsed;
+      renderChrome();
+      return;
+    }
     if (state.cmdOpen) {
       if (e.key === 'Escape') { e.preventDefault(); closeCmd(); }
       else if (e.key === 'ArrowDown') { e.preventDefault(); state.cmdIndex = (state.cmdIndex + 1) % Math.max(1, state.cmdItems.length); updateCmd(document.getElementById('cmdInput').value); }
