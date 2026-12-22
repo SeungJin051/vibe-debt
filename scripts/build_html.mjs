@@ -8,6 +8,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import {
+  extractConcepts,
   extractConnectionContracts,
   extractFlowSteps,
   extractGuardrails,
@@ -27,18 +28,61 @@ import { detectRepoProfile } from './scan_repo.mjs';
 
 export { renderAtlasHtml };
 
+const OVERVIEW_HEADING_RE =
+  /^##\s+(?:System\s+Overview|How\s+It\s+Works|Core\s+Mechanism|Overview|Summary|개요|동작\s*원리|요약)/i;
+
+/**
+ * Extract the full opening overview paragraph without character truncation so
+ * comprehension notes are never cut mid-sentence with "...".
+ */
 function extractSummaryLine(autoMarkdown, fallbackTitle) {
-  const lines = autoMarkdown.split('\n').map((l) => l.trim());
-  for (const line of lines) {
-    if (!line || line.startsWith('#') || line.startsWith('```') || line.startsWith('|') || line.startsWith('<!--')) {
-      continue;
+  const lines = String(autoMarkdown || '').replace(/\r\n/g, '\n').split('\n');
+
+  const collectFirstBlock = (startIdx) => {
+    const para = [];
+    let inFence = false;
+    for (let i = startIdx; i < lines.length; i++) {
+      const trimmed = lines[i].trim();
+      if (/^```/.test(trimmed)) {
+        inFence = !inFence;
+        if (para.length) break;
+        continue;
+      }
+      if (inFence) continue;
+      if (!trimmed) {
+        if (para.length) break;
+        continue;
+      }
+      if (trimmed.startsWith('<!--')) continue;
+      if (trimmed.startsWith('#')) {
+        if (para.length) break;
+        continue;
+      }
+      if (trimmed.startsWith('|')) {
+        if (para.length) break;
+        continue;
+      }
+      const isBullet = /^(?:[-*]|\d+\.)\s+/.test(trimmed);
+      if (isBullet) {
+        if (para.length) break;
+        const clean = trimmed.replace(/^(?:[-*]|\d+\.)\s+/, '').trim();
+        if (clean.length > 8) return clean;
+        continue;
+      }
+      para.push(trimmed);
     }
-    const clean = line.replace(/^[-*]\s+/, '').replace(/^\d+\.\s+/, '').replace(/\*\*/g, '');
-    if (clean.length > 8) {
-      return clean.length > 140 ? `${clean.slice(0, 137)}...` : clean;
+    return para.join(' ').trim();
+  };
+
+  for (let i = 0; i < lines.length; i++) {
+    if (OVERVIEW_HEADING_RE.test(lines[i].trim())) {
+      const block = collectFirstBlock(i + 1);
+      if (block.length > 8) return block;
     }
   }
-  return fallbackTitle;
+
+  const fallbackBlock = collectFirstBlock(0);
+  return fallbackBlock.length > 8 ? fallbackBlock : fallbackTitle;
 }
 
 export function loadAtlasDataset({
@@ -138,6 +182,7 @@ export function loadAtlasDataset({
     const pipelineStages = type === 'pipeline' ? extractPipelineStages(autoMarkdown) : [];
     const rawFlowSteps = type === 'flow' ? extractFlowSteps(autoMarkdown) : [];
     const rawContracts = extractConnectionContracts(autoMarkdown);
+    const concepts = extractConcepts(autoMarkdown);
     const parsedTableCount = schemaGraph ? schemaGraph.tables.length : 0;
     const declaredTableCount = data.table_count ? Number(data.table_count) : 0;
     const tableCount = parsedTableCount || (Number.isFinite(declaredTableCount) ? declaredTableCount : 0);
@@ -165,6 +210,7 @@ export function loadAtlasDataset({
       pipelineStages,
       flowSteps: rawFlowSteps,
       connectionContracts: rawContracts,
+      concepts,
       tags,
       sourceFiles,
       sourceCommit: data.source_commit || '',

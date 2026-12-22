@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { buildAtlasHtml, loadAtlasDataset } from '../scripts/build_html.mjs';
 import { initRepoConfig } from '../scripts/config.mjs';
-import { extractConnectionContracts, extractFlowSteps } from '../scripts/lib/frontmatter.mjs';
+import { extractConcepts, extractConnectionContracts, extractFlowSteps } from '../scripts/lib/frontmatter.mjs';
 import { syncNoteBatch } from '../scripts/sync_note.mjs';
 
 function make40NodeFixture() {
@@ -185,6 +185,71 @@ test('Phase 1 Obsidian+Linear 50:50 UI compiles cleanly for 40 nodes with zero e
     const scriptMatches = [...html.matchAll(/<script(?:\s[^>]*)?>([\s\S]*?)<\/script>/g)];
     assert.equal(scriptMatches.length, 2);
     assert.doesNotThrow(() => new Function(scriptMatches[1][1]));
+  } finally {
+    fs.rmSync(base, { recursive: true, force: true });
+  }
+});
+
+test('Quick Briefing preserves full untruncated overview prose and extracts CS concepts', () => {
+  const base = fs.mkdtempSync(path.join(os.tmpdir(), 'vibedebt-brief-cs-'));
+  const repo = path.join(base, 'repo');
+  const atlas = path.join(base, 'atlas');
+  try {
+    fs.mkdirSync(path.join(repo, 'src'), { recursive: true });
+    fs.writeFileSync(path.join(repo, 'src', 'main.jsx'), 'export function mountApp() {}\n');
+    execFileSync('git', ['init'], { cwd: repo, stdio: 'ignore' });
+    execFileSync('git', ['config', 'user.email', 'test@example.com'], { cwd: repo, stdio: 'ignore' });
+    execFileSync('git', ['config', 'user.name', 'Test'], { cwd: repo, stdio: 'ignore' });
+    execFileSync('git', ['add', '.'], { cwd: repo, stdio: 'ignore' });
+    execFileSync('git', ['commit', '-m', 'init'], { cwd: repo, stdio: 'ignore' });
+
+    initRepoConfig({ repoPath: repo, atlasDir: atlas, language: 'ko' });
+    const longOverview =
+      'React 19 + Vite SPA(JavaScript). `main.jsx`가 빌드 타깃별 manifest·위젯 registry·i18n을 `mountApp`에 주입하고, 라우트는 manifest feature flag로 켜고 끈다. 모든 API 호출은 단일 HTTP 클라이언트 경계에서 인증 토큰을 자동 부착하며, 실패 시 구조화된 에러 코드로 변환해 UI가 일관된 복구 흐름을 유지하도록 설계되어 있다.';
+    assert.ok(longOverview.length > 180);
+
+    const md = [
+      '## System Overview',
+      longOverview,
+      '',
+      '## 핵심 개념 & CS 지식',
+      '- **Composition Root / Dependency Injection** — 앱 진입점(`main.jsx`)에서 manifest와 registry를 한 번만 조립해 주입하면 하위 모듈이 전역 싱글턴에 결합되지 않아 멀티 타깃 빌드와 단위 테스트가 쉬워진다.',
+      '- **Feature Flag & Runtime Routing** — 배포 바이너리를 여러 개로 분기하지 않고 런타임 메타데이터로 라우트 노출을 제어하는 전략이다.',
+    ].join('\n');
+
+    const parsedConcepts = extractConcepts(md);
+    assert.equal(parsedConcepts.length, 2);
+    assert.equal(parsedConcepts[0].term, 'Composition Root / Dependency Injection');
+    assert.match(parsedConcepts[0].detail, /멀티 타깃 빌드와 단위 테스트가 쉬워진다\./);
+
+    syncNoteBatch({
+      repoPath: repo,
+      atlasDir: atlas,
+      notes: [
+        {
+          type: 'architecture',
+          slug: '00-Architecture',
+          title: 'SPA Architecture',
+          layer: ['fe'],
+          sourceFiles: ['src/main.jsx'],
+          autoContent: md,
+        },
+      ],
+    });
+
+    const dataset = loadAtlasDataset({ repoPath: repo, atlasDir: atlas, language: 'ko' });
+    const arch = dataset.nodes[0];
+    assert.equal(arch.summary, longOverview, 'Summary must not be truncated with ...');
+    assert.ok(!arch.summary.endsWith('...'));
+    assert.equal(arch.concepts.length, 2);
+
+    const built = buildAtlasHtml({ repoPath: repo, atlasDir: atlas, language: 'ko' });
+    const html = fs.readFileSync(built.outputPath, 'utf8');
+    assert.match(html, /일관된 복구 흐름을 유지하도록 설계되어 있다\./);
+    assert.match(html, /Composition Root \/ Dependency Injection/);
+    assert.match(html, /cs-block/);
+    const scripts = [...html.matchAll(/<script(?:\s[^>]*)?>([\s\S]*?)<\/script>/g)];
+    assert.doesNotThrow(() => new Function(scripts[1][1]));
   } finally {
     fs.rmSync(base, { recursive: true, force: true });
   }

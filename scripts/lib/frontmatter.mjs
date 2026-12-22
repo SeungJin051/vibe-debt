@@ -540,3 +540,72 @@ export function extractConnectionContracts(markdown) {
 
   return [...contracts.values()];
 }
+
+const CONCEPT_HEADING_RE =
+  /^##\s+(?:Key\s+Concepts(?:\s*&\s*CS\s+Foundations)?|CS\s+Foundations(?:\s*&\s*Concepts)?|Core\s+Concepts|Underlying\s+Concepts|Design\s+Principles|핵심\s*개념(?:\s*&\s*CS\s*지식)?|CS\s*지식(?:\s*및\s*원리)?|설계\s*원리)/i;
+
+/**
+ * Extract CS foundations / core concept explanations from Markdown notes without truncation.
+ * Returns [{ term, detail, link }] items for inline display in the Quick Briefing & reader.
+ */
+export function extractConcepts(markdown) {
+  const text = String(markdown || '').replace(/\r\n/g, '\n');
+  const lines = text.split('\n');
+  const concepts = [];
+  let inSection = false;
+  let inFence = false;
+
+  for (const rawLine of lines) {
+    const trimmed = rawLine.trim();
+    if (/^```/.test(trimmed)) {
+      inFence = !inFence;
+      continue;
+    }
+    if (inFence) continue;
+    if (/^##\s+/.test(trimmed)) {
+      if (CONCEPT_HEADING_RE.test(trimmed)) {
+        inSection = true;
+      } else if (inSection) {
+        break;
+      }
+      continue;
+    }
+    if (!inSection || !trimmed || trimmed.startsWith('<!--') || trimmed.startsWith('|')) continue;
+
+    const bulletMatch = trimmed.match(/^(?:[-*]|\d+\.)\s+(.+)$/);
+    if (!bulletMatch) continue;
+    const item = bulletMatch[1].trim();
+    if (!item) continue;
+
+    // 1. **Term** — detail  OR  **Term**: detail
+    const boldMatch = item.match(/^\*\*(.+?)\*\*\s*(?:[:—–-]\s*|\s+—\s+)(.+)$/);
+    if (boldMatch) {
+      const term = boldMatch[1].trim();
+      const links = extractWikilinks(item);
+      concepts.push({ term, detail: boldMatch[2].trim(), link: links[0] || '' });
+      continue;
+    }
+
+    // 2. [[Concept Name]] (optional — detail)
+    const wikiMatch = item.match(/^\[\[([^\]|#]+)(?:#[^\]|]+)?(?:\|([^\]]+))?\]\](?:\s*(?:[:—–-]\s*)(.+))?$/);
+    if (wikiMatch) {
+      const target = wikiMatch[1].trim();
+      const label = (wikiMatch[2] || target).trim();
+      concepts.push({ term: label, detail: (wikiMatch[3] || '').trim(), link: target });
+      continue;
+    }
+
+    // 3. `Term` — detail  OR  plain bullet
+    const codeTermMatch = item.match(/^`([^`]+)`\s*(?:[:—–-]\s*)(.+)$/);
+    if (codeTermMatch) {
+      concepts.push({ term: codeTermMatch[1].trim(), detail: codeTermMatch[2].trim(), link: '' });
+      continue;
+    }
+
+    const links = extractWikilinks(item);
+    concepts.push({ term: '', detail: item, link: links[0] || '' });
+  }
+
+  return concepts;
+}
+

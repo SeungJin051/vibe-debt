@@ -67,7 +67,7 @@
       fit: '맞춤', fitTitle: '화면 맞춤 · 배치 정렬 (F)', playTrace: '흐름 재생 (T)', stopTrace: '중지 (T)',
       filterAll: '전체', filterStale: '코드 변경됨', expandDocs: '전체 문서', backToGraph: '이전으로 (Esc)',
       hints: '노드/연결선 클릭 · ⌘B / ⌘⇧B 패널 · ⌘K 검색 · 1/2/3/Space 뷰 · Alt+←/→ 히스토리',
-      briefTitle: '핵심 브리핑', connSection: '연결 관계 상세 (Connection Contracts)',
+      briefTitle: '핵심 브리핑', csTitle: '핵심 개념 · CS 지식', connSection: '연결 관계 상세 (Connection Contracts)',
       noConn: '아직 연결된 다른 노드가 없습니다.', edgeViewTitle: '연결 관계 계약 (Connection Contract)',
       edgeNoDetail: '이 연결에 대한 상세 계약 문장이 아직 노트에 적혀 있지 않습니다. vibedebt-map으로 Connection Contracts 표를 보강하면 여기 표시됩니다.',
       onboardingTitle: '아직 매핑된 아틀라스가 없습니다',
@@ -83,7 +83,7 @@
       fit: 'Fit', fitTitle: 'Fit view & reset layout (F)', playTrace: 'Play Trace (T)', stopTrace: 'Stop (T)',
       filterAll: 'All', filterStale: 'Stale', expandDocs: 'Full Docs', backToGraph: 'Back (Esc)',
       hints: 'Click nodes or edges · ⌘B / ⌘⇧B Panes · ⌘K Search · 1/2/3/Space Views · Alt+←/→ History',
-      briefTitle: 'Quick Briefing', connSection: 'Connection Contracts (Incoming & Outgoing)',
+      briefTitle: 'Quick Briefing', csTitle: 'Core Concepts & CS Foundations', connSection: 'Connection Contracts (Incoming & Outgoing)',
       noConn: 'No linked nodes yet.', edgeViewTitle: 'Connection Contract',
       edgeNoDetail: 'No explicit contract sentence found for this edge yet. Enrich the note with a Connection Contracts table via vibedebt-map.',
       onboardingTitle: 'No Atlas notes mapped yet',
@@ -829,8 +829,10 @@
 
     stage.innerHTML =
       `<div class="subbar"><div class="subbar-g">${flows.map((f) => `<button class="chip ${flowNode && f.id === flowNode.id ? 'active' : ''}" data-pf="${esc(f.id)}">${nodeDotHtml(f)}<span>${esc(f.title.replace(/^Flow:\s*/i, ''))}</span></button>`).join('')}</div><div class="subbar-g"><button class="chip active" id="traceBtn">${ic('play', 'ic-sm')}<span>${esc(t('playTrace'))}</span></button></div></div>` +
-      '<div class="canvas-wrap" id="canvasWrap"><svg class="onto-svg" id="ontoSvg"><defs><marker id="arrPipe" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="6" markerHeight="6" orient="auto"><path d="M 0 1 L 7 4 L 0 7 z" fill="#d4d4d8" /></marker></defs>' +
-      `<g id="ontoWorld" transform="translate(${cam.x},${cam.y}) scale(${cam.scale})"><text x="60" y="92" fill="var(--ink)" font-size="16" font-weight="600">${esc(flowNode ? flowNode.title : '')}</text><text x="60" y="116" fill="var(--ink-3)" font-size="12.5">${esc(flowNode ? flowNode.summary : '')}</text>` +
+      '<div class="canvas-wrap" id="canvasWrap">' +
+      (flowNode ? `<div class="flow-desc-bar"><div class="flow-desc-title">${esc(flowNode.title)}</div>${flowNode.summary && flowNode.summary !== flowNode.title ? `<div class="flow-desc-body">${formatInline(flowNode.summary)}</div>` : ''}</div>` : '') +
+      '<svg class="onto-svg" id="ontoSvg"><defs><marker id="arrPipe" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="6" markerHeight="6" orient="auto"><path d="M 0 1 L 7 4 L 0 7 z" fill="#d4d4d8" /></marker></defs>' +
+      `<g id="ontoWorld" transform="translate(${cam.x},${cam.y}) scale(${cam.scale})">` +
       `<g id="edgesLayer">${pipeEdges.map((e) => {
         const a = flowPos.get(e.source), b = flowPos.get(e.target);
         const seg = rectEdgeLine(a.x, a.y, measureNodeBox(nodeById.get(e.source)), b.x, b.y, measureNodeBox(nodeById.get(e.target)));
@@ -925,14 +927,57 @@
     requestAnimationFrame(update);
   }
 
+  function collectNodeConcepts(n) {
+    const out = [];
+    const seen = new Set();
+    for (const c of n.concepts || []) {
+      const targetId = c.link ? keyLookup.get(String(c.link).trim().toLowerCase()) : '';
+      const target = targetId ? nodeById.get(targetId) : null;
+      const key = (target ? target.id : (c.term || c.detail)).toLowerCase();
+      if (seen.has(key)) continue;
+      seen.add(key);
+      out.push({
+        term: c.term || (target ? target.title : ''),
+        detail: c.detail || (target ? target.summary : ''),
+        targetId: target ? target.id : '',
+      });
+    }
+    const linked = [...(n._outEdges || []), ...(n._inEdges || [])];
+    for (const e of linked) {
+      const otherId = e.source === n.id ? e.target : e.source;
+      const other = nodeById.get(otherId);
+      if (!other || other.type !== 'concept') continue;
+      const key = other.id.toLowerCase();
+      if (seen.has(key)) continue;
+      seen.add(key);
+      out.push({
+        term: other.title,
+        detail: other.summary || e.contract || '',
+        targetId: other.id,
+      });
+    }
+    return out;
+  }
+
+  function renderBriefingHtml(n) {
+    const inEdges = n._inEdges || [], outEdges = n._outEdges || [];
+    const filesHtml = (n.sourceFiles || []).length
+      ? `<div class="brief-files">${n.sourceFiles.map((f) => `<a class="code-ref" href="${editorHref(f)}">${esc(f)}</a>`).join('')}</div>`
+      : '';
+    const csItems = collectNodeConcepts(n);
+    const csHtml = csItems.length
+      ? `<div class="cs-block"><div class="sec-title" style="margin-bottom:4px"><span>${esc(t('csTitle'))}</span><span style="font-family:var(--font-mono);font-weight:400">${csItems.length}</span></div><div class="cs-list">${csItems.map((c) => `<div class="cs-item">${c.term ? (c.targetId ? `<button class="cs-term-btn" data-jn="${esc(c.targetId)}">${esc(c.term)}</button>` : `<div class="cs-term">${esc(c.term)}</div>`) : ''}${c.detail ? `<div class="cs-detail">${formatInline(c.detail)}</div>` : ''}</div>`).join('')}</div></div>`
+      : '';
+    return `<div class="brief-box"><div class="sec-title" style="margin-bottom:2px"><span>${esc(t('briefTitle'))}</span><span style="font-family:var(--font-mono);font-weight:400">${inEdges.length} IN · ${outEdges.length} OUT${(n.sourceFiles || []).length ? ` · ${n.sourceFiles.length} files` : ''}</span></div>${n.summary ? `<div class="brief-summary">${formatInline(n.summary)}</div>` : ''}${filesHtml}</div>${csHtml}`;
+  }
+
   function renderDocsReader(stage) {
     const n = nodeById.get(state.selectedId) || archNode || (DATA.nodes || [])[0];
     if (!n) { stage.innerHTML = ''; return; }
-    const filesHtml = (n.sourceFiles || []).length ? `<div style="display:flex;flex-wrap:wrap;gap:5px;margin-bottom:16px">${n.sourceFiles.map((f) => `<a class="code-ref" href="${editorHref(f)}">${esc(f)}</a>`).join('')}</div>` : '';
     stage.innerHTML =
       '<div class="read-prog"><div class="read-prog-fill" id="docsReadProg"></div></div>' +
       `<div class="page-wrap"><div style="display:flex;align-items:center;justify-content:space-between;padding-bottom:12px;margin-bottom:18px;border-bottom:1px solid var(--border)"><button class="tb-btn" id="docsBack">${ic('arrowL', 'ic-sm')}${esc(t('backToGraph'))}</button><span style="font-family:var(--font-mono);font-size:12px;color:var(--ink-3)">${esc(typeCode(n.type))} · ${esc(n.relPath || '')}</span></div>` +
-      `<h1 class="page-h1" style="font-size:22px;margin-bottom:12px">${esc(n.title)}</h1>${filesHtml}${n.type === 'schema' ? renderSchemaErdSvg(n) : ''}${n.type === 'pipeline' ? renderPipelineTrackHtml(n) : ''}<div class="md-doc">${renderMarkdown(n.autoMarkdown)}</div></div>`;
+      `<h1 class="page-h1" style="font-size:22px;margin-bottom:14px">${esc(n.title)}</h1><div style="display:flex;flex-direction:column;gap:14px;margin-bottom:18px">${renderBriefingHtml(n)}</div>${n.type === 'schema' ? renderSchemaErdSvg(n) : ''}${n.type === 'pipeline' ? renderPipelineTrackHtml(n) : ''}<div class="md-doc">${renderMarkdown(n.autoMarkdown)}</div></div>`;
     document.getElementById('docsBack')?.addEventListener('click', () => (state.backStack.length ? goBack() : switchView('ontology')));
     stage.querySelectorAll('[data-jn]').forEach((b) => b.addEventListener('click', () => selectNode(b.getAttribute('data-jn'), true)));
     bindErdInteractions(stage);
@@ -974,8 +1019,7 @@
       return `<div class="conn-card"><div class="conn-head"><button class="conn-target" data-jn="${esc(m.id)}">${nodeDotHtml(m)}<span>${esc(m.title)}</span></button><span class="conn-dir ${dirCls}">${dirLbl}</span></div><div class="conn-desc">${formatInline(e.contract || m.summary)}</div>${e.failure ? `<div class="conn-fail">${formatInline(e.failure)}</div>` : ''}</div>`;
     };
     const connCardsHtml = [...inEdges.map((e) => renderConnCard(e, e.source, 'in', '← IN')), ...outEdges.map((e) => renderConnCard(e, e.target, 'out', '→ OUT'))].filter(Boolean).join('');
-    const filesHtml = (n.sourceFiles || []).length ? `<div style="display:flex;flex-wrap:wrap;gap:5px">${n.sourceFiles.map((f) => `<a class="code-ref" href="${editorHref(f)}">${esc(f)}</a>`).join('')}</div>` : '';
-    const briefBoxHtml = `<div class="brief-box"><div class="sec-title" style="margin-bottom:2px"><span>${esc(t('briefTitle'))}</span><span style="font-family:var(--font-mono);font-weight:400">${inEdges.length} IN · ${outEdges.length} OUT${(n.sourceFiles || []).length ? ` · ${n.sourceFiles.length} files` : ''}</span></div>${n.summary ? `<div class="brief-summary">${formatInline(n.summary)}</div>` : ''}${filesHtml}</div>`;
+    const briefBoxHtml = renderBriefingHtml(n);
 
     insp.innerHTML =
       `<div class="insp-hdr"><div class="insp-top"><div style="display:flex;align-items:center;gap:6px">${nodeDotHtml(n)}<span style="font-family:var(--font-mono);font-size:12px;color:var(--ink-3)">${esc(typeCode(n.type))} · ${esc(n._layer || '')}</span>${n.stale ? '<span class="pill stale">stale</span>' : ''}${n.generatedBy === 'bootstrap' ? '<span class="pill">auto</span>' : ''}</div>` +
@@ -1094,7 +1138,7 @@
         if (eg && line && !line.classList.contains('dim')) {
           const s = nodeById.get(eg.getAttribute('data-src'))?.slug || '', tg = nodeById.get(eg.getAttribute('data-tgt'))?.slug || '';
           const c = eg.getAttribute('data-contract') || '', r = wrap.getBoundingClientRect();
-          tip.textContent = `${s} → ${tg}${c ? ` · ${c.slice(0, 72)}` : ''}`;
+          tip.textContent = `${s} → ${tg}${c ? ` · ${c}` : ''}`;
           tip.style.left = `${e.clientX - r.left + 12}px`;
           tip.style.top = `${e.clientY - r.top - 12}px`;
           tip.classList.add('show');

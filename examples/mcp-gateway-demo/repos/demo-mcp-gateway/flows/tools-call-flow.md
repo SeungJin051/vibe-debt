@@ -17,6 +17,13 @@ tags: [mcp, tools-call, timeout, boundary]
 # Flow: tools/call End-to-End Dispatch
 
 <!-- vibedebt:auto:start -->
+## How It Works
+End-to-end RPC dispatch pipeline for invoking an external MCP tool from the web client through the gateway boundary to an upstream tool server. The gateway validates JSON-RPC 2.0 envelopes at the edge, resolves tenant-scoped tool routes from an in-memory capability catalog, and enforces a strict 15-second cooperative cancellation deadline so slow upstream providers never exhaust gateway sockets or trigger silent duplicate side effects.
+
+## Key Concepts & CS Foundations
+- **Idempotency & At-Least-Once Ambiguity** — When an RPC times out over TCP/HTTP, the caller cannot distinguish "never arrived" from "executed on server, response lost". Because MCP tools can mutate external state, blind retries risk duplicate side effects.
+- **Cooperative Cancellation (`AbortController`)** — Tying an explicit 15s deadline to the outbound socket ensures hung upstream connections release file descriptors and event-loop resources before Nginx's 30s `proxy_read_timeout` fails with a raw `502`.
+
 ## Execution Flow
 1. **FE Trigger** — `apps/web/src/hooks/useToolInvoke.ts:34` sends `POST /mcp` with tool name & args via [[fe-mcp-client]].
 2. **Envelope Validation** — `services/gateway/src/server.ts:42` checks JSON-RPC 2.0 fields in [[gateway-http-boundary]] per [[MCP Protocol]].

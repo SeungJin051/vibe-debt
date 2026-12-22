@@ -61,6 +61,7 @@ function slimDatasetForViewer(dataset) {
       ...(n.schemaGraph ? { schemaGraph: n.schemaGraph } : {}),
       ...(n.pipelineStages?.length ? { pipelineStages: n.pipelineStages } : {}),
       ...(n.flowSteps?.length ? { flowSteps: n.flowSteps } : {}),
+      ...(n.concepts?.length ? { concepts: n.concepts } : {}),
       ...(n.tags?.length ? { tags: n.tags } : {}),
       ...(n.sourceFiles?.length ? { sourceFiles: n.sourceFiles } : {}),
       ...(n.stale ? { stale: true } : {}),
