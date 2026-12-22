@@ -224,10 +224,10 @@ svg.ic-sm { width: 12px; height: 12px; flex-shrink: 0; display: inline-block; ve
 .md-doc th:last-child, .md-doc td:last-child { border-right: none; }
 .md-doc tbody tr:last-child td { border-bottom: none; }
 .md-doc th { background: rgba(255,255,255,0.03); color: var(--ink); font-weight: 500; white-space: nowrap; }
-.wikilink-btn { border: none; background: rgba(255,255,255,0.06); color: var(--ink); padding: 0 5px; border-radius: 4px; font-size: 12.5px; cursor: pointer; border-bottom: 1px dashed rgba(255,255,255,0.3); }
+.wikilink-btn { display: inline; border: none; background: rgba(255,255,255,0.06); color: var(--ink); padding: 1px 5px; border-radius: 4px; font-size: 12.5px; font-family: inherit; line-height: inherit; vertical-align: baseline; cursor: pointer; border-bottom: 1px dashed rgba(255,255,255,0.3); }
 .wikilink-btn:hover { background: rgba(255,255,255,0.14); }
-.code-ref { font-family: var(--font-mono); font-size: 12px; color: #93c5fd; background: rgba(147,197,253,0.08); border: 1px solid rgba(147,197,253,0.2); padding: 1px 6px; border-radius: 4px; text-decoration: none; display: inline-block; max-width: 100%; white-space: normal; word-break: break-all; }
-.md-doc td .code-ref { max-width: 340px; }
+.code-ref { display: inline; font-family: var(--font-mono); font-size: 12px; color: #93c5fd; background: rgba(147,197,253,0.08); border: 1px solid rgba(147,197,253,0.2); padding: 1px 5px; border-radius: 4px; text-decoration: none; line-height: inherit; vertical-align: baseline; word-break: break-all; box-decoration-break: clone; -webkit-box-decoration-break: clone; }
+.brief-files .code-ref { display: inline-flex; align-items: center; padding: 2px 7px; line-height: 1.35; max-width: 100%; }
 .code-ref:hover { background: rgba(147,197,253,0.16); }
 
 /* Connection Contracts & ERD / Pipeline */
