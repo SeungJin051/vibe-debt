@@ -2,151 +2,41 @@
 
 [English](./README.md) | 한국어
 
-기술 부채는 코드베이스에 남고, 바이브 부채는 내 머릿속에 남습니다.
+AI 코딩 시대의 읽기 전용 코드베이스 온톨로지 · 아키텍처 탐색기.
+어떤 언어의 레포지토리든 팀 레포 바깥(`~/.vibedebt/atlas/`)의 Plain Markdown으로 정리하고,
+단일 오프라인 `atlas.html`로 컴파일해 *AI가 짠 코드도 내 머릿속 지도로 남깁니다*.
 
-AI 코딩 에이전트 덕분에 낯선 코드베이스에서도 기능을 빠르게 만들 수 있게 됐지만, PR이 머지되고 나면 정작 내 머릿속에 구조가 안 남는 문제가 생깁니다. 채팅창 설명은 금방 묻히고, 팀 레포에 문서를 커밋하자니 금방 썩어 민폐가 되고, 커밋 전 퀴즈는 작업 흐름을 깨서 며칠 못 가 지우게 됩니다.
+외부 npm 의존성 0개. 외부 CDN 0개. 팀 레포 파일 변경 0개.
 
-`vibedebt`는 언어에 상관없이 코드베이스를 팀 레포 바깥(`~/.vibedebt/atlas/`)의 Plain Markdown으로 정리하고, 브라우저에서 바로 볼 수 있는 단일 파일 HTML 뷰어(`atlas.html`)로 컴파일합니다. 외부 npm 패키지, 외부 CDN, 팀 레포 변경 모두 0입니다.
+<img alt="vibedebt 온톨로지 뷰어 화면" src="docs/preview.png" width="100%" />
 
----
+## 빠른 시작
 
-## 시작하기
-
-Node.js 22+만 있으면 됩니다.
+Node.js 22+만 있으면 바로 실행됩니다.
 
 ```bash
-# 1. 한 번만 클론하고 PC에 깔린 AI 에이전트에 스킬 연결
 git clone https://github.com/SeungJin051/vibedebt.git ~/.vibedebt/plugin
 node ~/.vibedebt/plugin/bin/vibedebt.mjs setup
-npm link --prefix ~/.local ~/.vibedebt/plugin   # 선택: 전역 `vibedebt` 명령어 등록
-
-# 2. 작업 중인 아무 git 레포에서 실행
-cd /path/to/repo
-vibedebt bootstrap           # ~1-2초 만에 모듈·DB 스키마·CI/CD·인프라 스켈레톤 생성
-vibedebt                     # 127.0.0.1:4173 라이브 서버 실행 및 브라우저 오픈
+cd /path/to/repo && node ~/.vibedebt/plugin/bin/vibedebt.mjs bootstrap && node ~/.vibedebt/plugin/bin/vibedebt.mjs
 ```
 
-`vibedebt bootstrap`은 LLM 호출 없이 주요 언어(TS/JS, Python, Go, Rust, Java/Kotlin, Ruby, PHP)의 논리 모듈(12~16개 상한), `file:line` 심볼, HTTP/RPC 라우트, DB 테이블/FK(Prisma, SQL, Drizzle, SQLAlchemy, Django, JPA, Rails), CI/CD 파이프라인, Docker/Nginx/K8s/Terraform 구성을 1~2초 만에 정적 추출합니다. 기본 `--only-missing` 모드로 동작하므로 기존에 AI가 보강한 노트나 사람이 쓴 메모는 절대 덮어쓰지 않습니다.
+설치 없이 오프라인 MCP Gateway 데모부터 열어보기: `npm run demo`
 
-`vibedebt`를 실행하면 외부 아틀라스를 자동 초기화하고, 로컬 서버(`127.0.0.1:4173`, 사용 중이면 다음 포트로 자동 전환)를 띄워 브라우저를 엽니다. 마크다운 파일이 바뀌면 SSE로 화면이 자동 갱신됩니다.
+## 문서
 
-`vibedebt setup`은 `~/.gemini`(Antigravity), `~/.claude`(Claude Code), `~/.codex`(Codex), `~/.cursor`(Cursor)를 감지해 스킬을 심볼릭 링크합니다. Antigravity는 `agy plugin install https://github.com/SeungJin051/vibedebt`로 바로 설치할 수도 있습니다. MCP 서버 연결, 개인 Private Git 동기화, Obsidian Vault 연동은 [INSTALL.md](./INSTALL.md)에 정리해 두었습니다.
+자세한 설치, 명령어, 내장 MCP 서버 설정은 아래 문서를 참고하세요:
 
-### 설치 없이 데모부터 열어보기
+* [설치 및 동기화 가이드](./INSTALL.md) — Antigravity, Claude Code, Codex, Cursor 연동, MCP 서버, Obsidian · Private Git 동기화
+* [CLI · MCP · 단축키 레퍼런스](./docs/reference.md) — 전체 명령어, 뷰어 단축키, 아틀라스 구조, 코드 레벨 안전장치
+* [오프라인 데모 아틀라스](./examples/mcp-gateway-demo/repos/demo-mcp-gateway/atlas.html) — 단일 파일 HTML 데모
 
-```bash
-npm run demo
-# examples/mcp-gateway-demo/repos/demo-mcp-gateway/atlas.html 생성
-```
+<hr>
 
-생성된 HTML 파일을 아무 브라우저로 열면 오프라인에서도 그대로 동작합니다.
+<img alt="vibedebt 엠블럼" src="docs/emblem.jpg" width="320" />
 
----
+> 기술 부채는 코드베이스에 남고,<br>
+> 바이브 부채는 내 머릿속에 남습니다.<br>
+> 팀 레포 바깥의 Plain Markdown,<br>
+> 한 장의 오프라인 아틀라스로 전체 구조를 한눈에.
 
-## 실제 사용 흐름
-
-스킬 이름이나 CLI 옵션을 외울 필요는 없습니다.
-
-쓰고 있는 AI 코딩 도구 채팅창에 평소처럼 요청하세요.
-- *"핵심 실행 흐름 vibedebt 아틀라스에 정리해줘"* (`bootstrap` → `scan --deep` → `sync-batch` → `check` 2단계로 1~2분 내 핵심 아틀라스 완성)
-- *"Nginx, DB 테이블 관계, 서버 리전, CI/CD 파이프라인 스캔해줘"*
-- *"방금 고친 코드 기준으로 vibedebt 동기화해줘"*
-- *"vibedebt에서 인증이랑 결제 연결 구조 조회해줘"*
-
-AI가 `~/.vibedebt/atlas/`에 노트를 쓰면 열려 있는 브라우저 화면이 바로 바뀝니다.
-
-뷰어는 Linear 다크 톤의 **순수 Read-only 아키텍처·피쳐 탐색 문서**로 동작합니다.
-- **온톨로지 그래프 (`1`)**: 40개 이상 노드에서도 겹치지 않는 박스 충돌 회피 Force 그래프와 하이브리드 컴팩트 필 노드(둥근 알약 = 실행 흐름, 샤프한 미니 박스 = 모듈, 점선 보더 + 미니 기하학 기호 = DB/CI/인프라, 크림슨 점선 = 코드 변경됨). 방향 화살표가 노드 테두리에 깔끔하게 맞물리고, 레포 성격에 맞게 레인이 동적으로 배치되며 60fps 드래그 좌표가 저장됩니다.
-- **단일 50:50 리딩 페인**: 탭 전환이나 대기 시간 없이 노드를 클릭하면 한 화면에서 바로 읽힙니다 — 상단 **핵심 브리핑**(요약 · IN/OUT 연결 수 · 클릭 가능한 `file:line` IDE 링크) → SVG ERD / CI 단계 트랙 → 전체 마크다운 상세 설명(`How It Works`, `Hidden Assumptions & Failure Modes`) → **연결 관계 계약(`Connection Contracts`)**. 선(엣지)을 직접 클릭하면 두 노드 사이의 연결 목적과 실패 전파를 즉시 볼 수 있고, 다크 커스텀 X/Y 스크롤바와 가로 스크롤 표를 지원합니다.
-- **실행 흐름 (`2`) · 리스트 (`3`) · 매트릭스 · 전체 문서 (`Space`)**: 단계별 실행 흐름 재생(`T`), 타입/레이어별 리스트(`J`/`K`), 구조 매트릭스, 풀폭 문서 리더를 바로 오갈 수 있습니다.
-- **브라우저 네이티브 탐색**: `location.hash` 기반의 실제 브라우저 뒤로가기/앞으로가기, 상단 `←`/`→`, 브레드크럼, `⌘K` 검색 및 최근 기록을 지원합니다.
-
----
-
-## 프롬프트가 아니라 코드로 막아둔 것들
-
-코드를 읽고 설명을 쓰는 건 AI가 하지만, 아래 규칙은 순수 Node.js 스크립트가 강제합니다.
-
-- **팀 레포 보호**: 대상 git 레포 안쪽 경로에는 초기화와 쓰기를 거부합니다.
-- **시크릿 유출 차단**: `sync-note`와 `sync-batch`는 하드코딩된 API 키, 토큰, Private Key, JWT, 비밀번호 포함 DB/Redis URI를 자동 차단합니다(환경변수 *이름*만 허용, 필요 시 `--allow-secrets`).
-- **파일 실존 검증**: `sync-note` / `sync-batch`는 `source_files`에 적힌 경로가 실제 디스크에 있을 때만 기록합니다.
-- **내 메모 보호**: 프론트매터와 `<!-- vibedebt:auto:start -->` ~ `<!-- vibedebt:auto:end -->` 사이만 갱신합니다. 마커가 망가져 있으면 덮어쓰지 않고 중단합니다.
-- **무결성 감사 (`vibedebt check`)**: 프론트매터, 마커, `source_files`, 줄 번호 초과 앵커, 깨진 `[[Wikilinks]]`, 시크릿 유출, 고아 모듈, 중복 주의사항을 한 번에 검증합니다.
-- **변경 감지**: `git diff -w`로 공백만 바뀐 커밋은 무시하고, 실제 코드 변경과 파일 끝을 넘어가 줄 번호가 밀린 `file:line` 참조만 잡아냅니다.
-
-```text
-~/.vibedebt/atlas/
-├── repos/<repo-slug>/
-│   ├── 00-Architecture.md
-│   ├── flows/
-│   ├── modules/
-│   ├── infra/
-│   ├── schemas/
-│   ├── pipelines/
-│   └── atlas.html
-└── concepts/                 # 레포를 넘어 공유되는 개념 노트
-```
-
-모든 노트는 일반 YAML 프론트매터와 `[[Wikilinks]]`를 쓰기 때문에, `~/.vibedebt/atlas/`를 개인 Private Git 레포로 관리하거나 Obsidian Vault 경로로 지정해도 그대로 호환됩니다.
-
----
-
-## 내장 MCP 서버 (외부 의존성 0)
-
-`vibedebt`는 순수 Node stdio JSON-RPC 2.0 MCP 서버를 내장하고 있어 Claude Code, Codex, Cursor, Antigravity에서 아틀라스를 도구로 바로 조회할 수 있습니다.
-
-- **기본 읽기 전용**: `vibedebt_recall`, `vibedebt_scan`, `vibedebt_check` 노출.
-- **쓰기 옵트인 (`--write`)**: `vibedebt_sync_batch` 활성화.
-
-```bash
-vibedebt mcp --print-config claude        # codex | cursor | antigravity | json 지원
-vibedebt mcp --print-config cursor --write
-```
-
----
-
-## CLI
-
-평소 쓰는 명령어 (`vibedebt --help`):
-
-```bash
-vibedebt                     # 자동 초기화 + 라이브 서버 + 브라우저 오픈 (--app으로 전용 창 실행)
-vibedebt bootstrap           # 2초 만에 폴리글랏 스켈레톤 생성 (모듈·DB·CI/CD·인프라)
-vibedebt check               # 링크·앵커·마커·시크릿 유출 무결성 검증 (--strict)
-vibedebt setup               # 설치된 로컬 AI 에이전트에 스킬 연결
-vibedebt status              # git 기반 변경·줄 번호 밀림 확인
-vibedebt mcp                 # stdio MCP 서버 실행 (기본 읽기 전용; --write, --print-config)
-```
-
-<details>
-<summary>전체 명령어 보기 (<code>vibedebt help --all</code>)</summary>
-
-```bash
-vibedebt init [--repo <dir>] [--atlas <dir>] [--lang ko] [--editor vscode|cursor]
-vibedebt scan [--repo <dir>] [--deep] [--max-modules <16>]
-vibedebt stale [--repo <dir>]
-vibedebt sync-note --type <architecture|flow|module|infra|schema|pipeline|concept> --title <title> --source-files <a,b>
-vibedebt sync-batch [--repo <dir>] [--file <notes.json>] [--only-missing] [--allow-secrets] [--no-html]
-vibedebt recall [--repo <dir>] [--query <키워드>]
-vibedebt build [--repo <dir>] [--lang ko] [--editor vscode|cursor]
-vibedebt serve [--repo <dir>] [--port 4173]
-```
-
-</details>
-
-뷰어 단축키: `/` 또는 `Cmd/Ctrl+K` (검색 및 최근 기록), `Cmd/Ctrl+B` / `[` (왼쪽 사이드바 열기/닫기), `Cmd/Ctrl+Shift+B` / `]` (오른쪽 리딩 페인 열기/닫기), `1`/`2`/`3`/`Space` (온톨로지 / 흐름 / 리스트 / 전체 문서), `J`/`K` (이전/다음 노드), `F` (화면 맞춤 · 배치 정렬), `T` (흐름 재생), `Alt+←`/`Alt+→` 또는 브라우저 뒤로/앞으로 가기, `Esc` (뒤로/초기화).
-
----
-
-## 개발 및 테스트
-
-```bash
-npm test      # Node 내장 테스트 러너로 단위·통합 테스트 실행
-npm run demo  # 내장 MCP Gateway 데모 다시 빌드
-```
-
-PR 시 외부 npm 의존성 0개, `atlas.html` 외부 CDN 0개, 대상 레포 무변경(zero-footprint), 특정 AI 벤더 비종속 원칙을 유지해 주세요.
-
-## 라이선스
-
-[MIT](./LICENSE)
+[MIT License](./LICENSE)로 배포됩니다.
