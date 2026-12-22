@@ -849,6 +849,7 @@
   function setSpread(nextSpread) {
     const clamped = Math.round(Math.max(1.0, Math.min(2.6, nextSpread)) * 100) / 100;
     if (clamped === state.spread) return;
+    cancelCameraAnim();
     const oldSpread = state.spread;
     state.spread = clamped;
     saveSpread();
@@ -920,10 +921,10 @@
       }).join('')}</g></g></svg><div class="edge-tip" id="edgeTip"></div><div class="trace-bar" id="traceBar"></div>` +
       `<div class="canvas-hud"><button class="hud-btn" id="zOut">−</button><span class="hud-btn" id="zPct" style="cursor:default;font-family:var(--font-mono)">${Math.round(cam.scale * 100)}%</span><button class="hud-btn" id="zIn">+</button><span class="hud-sep"></span><button class="hud-btn" id="fitB" title="${esc(t('fitTitle'))}">${esc(t('fit'))}</button></div></div>`;
 
-    stage.querySelectorAll('[data-pf]').forEach((b) => b.addEventListener('click', () => { state.activeFlowId = b.getAttribute('data-pf'); selectNode(state.activeFlowId, true); renderStage(true); renderLeftRail(); }));
+    stage.querySelectorAll('[data-pf]').forEach((b) => b.addEventListener('click', () => { stopTrace(); state.activeFlowId = b.getAttribute('data-pf'); selectNode(state.activeFlowId, true, { animate: false }); renderStage(true); renderLeftRail(); }));
     document.getElementById('traceBtn')?.addEventListener('click', toggleFlowTrace);
     bindCanvasInteractions(true);
-    if (refit) fitCanvasToWorld(false);
+    if (refit) fitCanvasToWorld(false, false);
   }
 
   function stopTrace() {
@@ -953,7 +954,7 @@
         bar.innerHTML = `<div style="display:flex;justify-content:space-between;align-items:center"><strong>0${st.step}. ${esc(st.node.title)}</strong><span style="font-family:var(--font-mono);font-size:11px;color:var(--ink-3)">${esc(st.anchor)}</span></div><div style="color:var(--ink-2)">${esc(st.desc)}</div>`;
         bar.classList.add('show');
       }
-      selectNode(st.node.id, false);
+      selectNode(st.node.id, false, { focusDuration: 360 });
     };
     apply(0);
     state.traceTimer = setInterval(() => apply((state.traceStepIdx + 1) % steps.length), 1700);
@@ -1124,7 +1125,12 @@
     } catch {}
   }
 
-  /* Camera Pan / Zoom / 60fps Drag */
+  /* Camera Pan / Zoom / Smooth Linear Focus Animation */
+  let camAnimRaf = 0;
+  function cancelCameraAnim() {
+    if (camAnimRaf) { cancelAnimationFrame(camAnimRaf); camAnimRaf = 0; }
+  }
+
   function applyCamera() {
     const w = document.getElementById('ontoWorld');
     if (w) w.setAttribute('transform', `translate(${cam.x.toFixed(1)},${cam.y.toFixed(1)}) scale(${cam.scale.toFixed(3)})`);
@@ -1132,21 +1138,78 @@
     if (z) z.textContent = `${Math.round(cam.scale * 100)}%`;
   }
 
-  function fitCanvasToWorld(focusSel = false) {
+  function animateCameraTo(tx, ty, ts, duration = 280) {
+    cancelCameraAnim();
+    const reduce = typeof window !== 'undefined' && window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (reduce || duration <= 0 || (Math.abs(cam.x - tx) < 0.5 && Math.abs(cam.y - ty) < 0.5 && Math.abs(cam.scale - ts) < 0.002)) {
+      cam.x = tx; cam.y = ty; cam.scale = ts;
+      applyCamera();
+      return;
+    }
+    const sx = cam.x, sy = cam.y, ss = cam.scale;
+    const t0 = performance.now();
+    const tick = (now) => {
+      const p = Math.min(1, (now - t0) / duration);
+      // Crisp cubic ease-out deceleration (Linear-style motion, zero overshoot)
+      const e = 1 - Math.pow(1 - p, 3);
+      cam.x = sx + (tx - sx) * e;
+      cam.y = sy + (ty - sy) * e;
+      cam.scale = ss + (ts - ss) * e;
+      applyCamera();
+      if (p < 1) camAnimRaf = requestAnimationFrame(tick);
+      else camAnimRaf = 0;
+    };
+    camAnimRaf = requestAnimationFrame(tick);
+  }
+
+  function focusNodeOnCanvas(nodeId, animate = true, duration = 300) {
+    if (!nodeId) return;
     const wrap = document.getElementById('canvasWrap');
     if (!wrap) return;
     const r = wrap.getBoundingClientRect();
     if (r.width < 10 || r.height < 10) return;
+    const isFlow = state.view === 'flow';
+    const posMap = isFlow ? flowPos : state.view === 'ontology' ? obsPos : null;
+    if (!posMap || !posMap.has(nodeId)) return;
+    const p = posMap.get(nodeId);
+    const ts = isFlow
+      ? Math.max(0.92, Math.min(1.22, cam.scale < 0.85 ? 1.04 : cam.scale))
+      : Math.max(0.88, Math.min(1.25, cam.scale < 0.8 ? 0.96 : cam.scale));
+    const tx = r.width / 2 - p.x * ts;
+    const ty = r.height * (isFlow ? 0.52 : 0.5) - p.y * ts;
+    if (animate) animateCameraTo(tx, ty, ts, duration);
+    else { cancelCameraAnim(); cam.x = tx; cam.y = ty; cam.scale = ts; applyCamera(); }
+  }
+
+  function focusEdgeOnCanvas(edgeKey, animate = true, duration = 300) {
+    if (!edgeKey || (state.view !== 'ontology' && state.view !== 'flow')) return;
+    const edge = edgeList.find((e) => e.key === edgeKey);
+    if (!edge) return;
+    const posMap = state.view === 'flow' ? flowPos : obsPos;
+    const a = posMap.get(edge.source), b = posMap.get(edge.target);
+    const wrap = document.getElementById('canvasWrap');
+    if (!a || !b || !wrap) return;
+    const r = wrap.getBoundingClientRect();
+    if (r.width < 10 || r.height < 10) return;
+    const bw = Math.max(260, Math.abs(b.x - a.x) + 320), bh = Math.max(200, Math.abs(b.y - a.y) + 220);
+    const ts = Math.max(0.55, Math.min(1.15, Math.min((r.width - 72) / bw, (r.height - 96) / bh)));
+    const tx = r.width / 2 - ((a.x + b.x) / 2) * ts;
+    const ty = r.height / 2 - ((a.y + b.y) / 2) * ts;
+    if (animate) animateCameraTo(tx, ty, ts, duration);
+    else { cancelCameraAnim(); cam.x = tx; cam.y = ty; cam.scale = ts; applyCamera(); }
+  }
+
+  function fitCanvasToWorld(focusSel = false, animate = false) {
+    const wrap = document.getElementById('canvasWrap');
+    if (!wrap) return;
+    const r = wrap.getBoundingClientRect();
+    if (r.width < 10 || r.height < 10) return;
+    if (focusSel && state.selectedId) {
+      focusNodeOnCanvas(state.selectedId, animate);
+      return;
+    }
     const pts = [];
     if (state.view === 'ontology') {
-      if (focusSel && state.selectedId && obsPos.has(state.selectedId)) {
-        const p = obsPos.get(state.selectedId);
-        cam.scale = Math.max(0.85, Math.min(1.25, cam.scale));
-        cam.x = r.width / 2 - p.x * cam.scale;
-        cam.y = r.height / 2 - p.y * cam.scale;
-        applyCamera();
-        return;
-      }
       visibleGraphNodes().forEach((n) => { const p = obsPos.get(n.id); if (p) pts.push(p); });
     } else if (state.view === 'flow') {
       for (const p of flowPos.values()) pts.push(p);
@@ -1155,10 +1218,11 @@
     let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
     pts.forEach((p) => { if (p.x < x0) x0 = p.x; if (p.y < y0) y0 = p.y; if (p.x > x1) x1 = p.x; if (p.y > y1) y1 = p.y; });
     const bw = Math.max(240, x1 - x0 + 260), bh = Math.max(200, y1 - y0 + 200);
-    cam.scale = Math.max(0.24, Math.min(1.45, Math.min((r.width - 56) / bw, (r.height - 84) / bh)));
-    cam.x = r.width / 2 - ((x0 + x1) / 2) * cam.scale;
-    cam.y = r.height / 2 - ((y0 + y1) / 2) * cam.scale;
-    applyCamera();
+    const ts = Math.max(0.24, Math.min(1.45, Math.min((r.width - 56) / bw, (r.height - 84) / bh)));
+    const tx = r.width / 2 - ((x0 + x1) / 2) * ts;
+    const ty = r.height / 2 - ((y0 + y1) / 2) * ts;
+    if (animate) animateCameraTo(tx, ty, ts, 280);
+    else { cancelCameraAnim(); cam.x = tx; cam.y = ty; cam.scale = ts; applyCamera(); }
   }
 
   function bindCanvasInteractions(isFlow) {
@@ -1168,6 +1232,7 @@
 
     wrap.addEventListener('wheel', (e) => {
       e.preventDefault();
+      cancelCameraAnim();
       const r = wrap.getBoundingClientRect(), mx = e.clientX - r.left, my = e.clientY - r.top;
       const ns = Math.max(0.22, Math.min(2.4, cam.scale * (e.deltaY > 0 ? 0.91 : 1.09)));
       cam.x = mx - (mx - cam.x) * (ns / cam.scale);
@@ -1178,6 +1243,7 @@
 
     wrap.addEventListener('pointerdown', (e) => {
       if (e.button !== 0 || e.target.closest('.canvas-hud,.trace-bar,.canvas-legend')) return;
+      cancelCameraAnim();
       moved = false;
       const ng = e.target.closest('.obs-node'), eg = e.target.closest('.obs-edge-g');
       if (ng) {
@@ -1237,9 +1303,15 @@
     };
     wrap.addEventListener('pointerup', endPtr);
     wrap.addEventListener('pointercancel', endPtr);
-    document.getElementById('zIn')?.addEventListener('click', () => { cam.scale = Math.min(2.2, cam.scale * 1.2); applyCamera(); });
-    document.getElementById('zOut')?.addEventListener('click', () => { cam.scale = Math.max(0.24, cam.scale * 0.82); applyCamera(); });
-    document.getElementById('fitB')?.addEventListener('click', () => fitCanvasToWorld(false));
+    const zoomCenter = (factor) => {
+      const r = wrap.getBoundingClientRect();
+      const ns = Math.max(0.24, Math.min(2.2, cam.scale * factor));
+      const mx = r.width / 2, my = r.height / 2;
+      animateCameraTo(mx - (mx - cam.x) * (ns / cam.scale), my - (my - cam.y) * (ns / cam.scale), ns, 180);
+    };
+    document.getElementById('zIn')?.addEventListener('click', () => zoomCenter(1.2));
+    document.getElementById('zOut')?.addEventListener('click', () => zoomCenter(0.82));
+    document.getElementById('fitB')?.addEventListener('click', () => fitCanvasToWorld(false, true));
     document.getElementById('spIn')?.addEventListener('click', () => setSpread(state.spread + 0.25));
     document.getElementById('spOut')?.addEventListener('click', () => setSpread(state.spread - 0.25));
     document.getElementById('spVal')?.addEventListener('click', () => setSpread(1.0));
@@ -1277,24 +1349,33 @@
     if (viewChanged) { renderAll(state.view === 'ontology' || state.view === 'flow'); }
     else {
       renderChrome();
-      if (state.view === 'ontology') updateHighlightInPlace();
-      else if (state.view === 'flow') document.querySelectorAll('.obs-node').forEach((el) => el.classList.toggle('selected', el.getAttribute('data-nid') === state.selectedId));
-      else if (state.view === 'list') document.querySelectorAll('.list-row').forEach((r) => r.classList.toggle('selected', r.getAttribute('data-ln') === state.selectedId));
+      if (state.view === 'ontology') {
+        updateHighlightInPlace();
+        if (state.selectedId) focusNodeOnCanvas(state.selectedId, true);
+        else if (state.selectedEdgeKey) focusEdgeOnCanvas(state.selectedEdgeKey, true);
+      } else if (state.view === 'flow') {
+        document.querySelectorAll('.obs-node').forEach((el) => el.classList.toggle('selected', el.getAttribute('data-nid') === state.selectedId));
+        if (state.selectedId) focusNodeOnCanvas(state.selectedId, true);
+      } else if (state.view === 'list') document.querySelectorAll('.list-row').forEach((r) => r.classList.toggle('selected', r.getAttribute('data-ln') === state.selectedId));
       else renderStage(false);
       renderInspector();
     }
   }
 
-  function selectNode(id, pushHist = true) {
+  function selectNode(id, pushHist = true, opts = {}) {
     if (!id || !nodeById.has(id)) return;
     if (pushHist && (state.selectedId !== id || state.selectedEdgeKey)) pushSnapshot();
     state.selectedId = id;
     state.selectedEdgeKey = null;
     state.recentIds = [id, ...state.recentIds.filter((x) => x !== id)].slice(0, 6);
     if (pushHist) syncUrlHash(true);
-    if (state.view === 'ontology') updateHighlightInPlace();
-    else if (state.view === 'flow') document.querySelectorAll('.obs-node').forEach((el) => el.classList.toggle('selected', el.getAttribute('data-nid') === id));
-    else if (state.view === 'docs') renderStage(false);
+    if (state.view === 'ontology') {
+      updateHighlightInPlace();
+      if (opts.animate !== false) focusNodeOnCanvas(id, true, opts.focusDuration || 300);
+    } else if (state.view === 'flow') {
+      document.querySelectorAll('.obs-node').forEach((el) => el.classList.toggle('selected', el.getAttribute('data-nid') === id));
+      if (opts.animate !== false) focusNodeOnCanvas(id, true, opts.focusDuration || 300);
+    } else if (state.view === 'docs') renderStage(false);
     renderChrome();
     renderInspector();
   }
@@ -1307,12 +1388,14 @@
     state.inspCollapsed = false;
     if (pushHist) syncUrlHash(true);
     updateHighlightInPlace();
+    focusEdgeOnCanvas(edgeKey, true, 300);
     renderChrome();
     renderInspector();
   }
 
   function switchView(nextView, pushHist = true) {
     stopTrace();
+    cancelCameraAnim();
     if (pushHist && state.view !== nextView) pushSnapshot();
     if (state.view !== 'docs') state.prevView = state.view;
     state.view = nextView;
@@ -1456,7 +1539,7 @@
     }
     else if (k === '[') { state.railCollapsed = !state.railCollapsed; renderChrome(); }
     else if (k === ']') { state.inspCollapsed = !state.inspCollapsed; renderChrome(); }
-    else if (k === 'f') fitCanvasToWorld(Boolean(state.selectedId));
+    else if (k === 'f') fitCanvasToWorld(Boolean(state.selectedId), true);
     else if (k === 't') toggleFlowTrace();
     else if (k === 'j' || k === 'k') {
       const pool = visibleGraphNodes(); if (!pool.length) return;
