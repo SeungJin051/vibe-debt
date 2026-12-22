@@ -41,4 +41,4 @@ node <plugin_root>/bin/vibedebt.mjs build --repo <repo_root>
 Summarize concisely:
 - Which notes were refreshed (and why — notes whose auto-block changed automatically return to `status: draft` until reviewed)
 - Whether any `unresolvedLinks` remain
-- The updated `atlas.html` path and `vibedebt verify <slug>` command to re-verify once reviewed
+- The updated `atlas.html` path (or suggest `vibedebt open` to inspect the refreshed ontology)

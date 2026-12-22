@@ -51,7 +51,7 @@ npm run demo
 - *"핵심 실행 흐름 vibedebt 아틀라스에 정리해줘"* (`bootstrap` → `scan --deep` → `sync-batch` → `check` 2단계로 1~2분 내 핵심 아틀라스 완성)
 - *"Nginx, DB 테이블 관계, 서버 리전, CI/CD 파이프라인 스캔해줘"*
 - *"방금 고친 코드 기준으로 vibedebt 동기화해줘"*
-- *"미확인 항목 하나 꺼내서 2분만 설명해줘"*
+- *"vibedebt에서 인증이랑 결제 연결 구조 조회해줘"*
 
 AI가 `~/.vibedebt/atlas/`에 노트를 쓰면 열려 있는 브라우저 화면이 바로 바뀝니다.
 
@@ -95,8 +95,8 @@ AI가 `~/.vibedebt/atlas/`에 노트를 쓰면 열려 있는 브라우저 화면
 
 `vibedebt`는 순수 Node stdio JSON-RPC 2.0 MCP 서버를 내장하고 있어 Claude Code, Codex, Cursor, Antigravity에서 아틀라스를 도구로 바로 조회할 수 있습니다.
 
-- **기본 읽기 전용**: `vibedebt_desk`, `vibedebt_recall`, `vibedebt_scan`, `vibedebt_check`, `vibedebt_study_prompt` 노출.
-- **쓰기 옵트인 (`--write`)**: `vibedebt_sync_batch`, `vibedebt_record`(`verify`, `takeaway`, `guardrail`) 활성화.
+- **기본 읽기 전용**: `vibedebt_recall`, `vibedebt_scan`, `vibedebt_check` 노출.
+- **쓰기 옵트인 (`--write`)**: `vibedebt_sync_batch` 활성화.
 
 ```bash
 vibedebt mcp --print-config claude        # codex | cursor | antigravity | json 지원
@@ -112,12 +112,9 @@ vibedebt mcp --print-config cursor --write
 ```bash
 vibedebt                     # 자동 초기화 + 라이브 서버 + 브라우저 오픈 (--app으로 전용 창 실행)
 vibedebt bootstrap           # 2초 만에 폴리글랏 스켈레톤 생성 (모듈·DB·CI/CD·인프라)
-vibedebt desk                # 일일 부채 정리: stale 노트, 활성 주의사항, 우선 학습 Top 3, 상태 요약
 vibedebt check               # 링크·앵커·마커·시크릿 유출 무결성 검증 (--strict)
 vibedebt setup               # 설치된 로컬 AI 에이전트에 스킬 연결
-vibedebt study [<slug>]      # 2분 브리핑 프롬프트 출력 (또는 --run으로 CLI 직접 실행)
-vibedebt status              # 미확인 개수 및 git 기반 변경·줄 번호 밀림 확인
-vibedebt verify <slug>       # 본문 수정 없이 이해 완료 처리
+vibedebt status              # git 기반 변경·줄 번호 밀림 확인
 vibedebt mcp                 # stdio MCP 서버 실행 (기본 읽기 전용; --write, --print-config)
 ```
 
@@ -125,16 +122,14 @@ vibedebt mcp                 # stdio MCP 서버 실행 (기본 읽기 전용; --
 <summary>전체 명령어 보기 (<code>vibedebt help --all</code>)</summary>
 
 ```bash
-vibedebt init [--repo <dir>] [--atlas <dir>] [--lang ko] [--editor vscode|cursor] [--tutor auto|claude|codex|gemini|custom]
+vibedebt init [--repo <dir>] [--atlas <dir>] [--lang ko] [--editor vscode|cursor]
 vibedebt scan [--repo <dir>] [--deep] [--max-modules <16>]
 vibedebt stale [--repo <dir>]
 vibedebt sync-note --type <architecture|flow|module|infra|schema|pipeline|concept> --title <title> --source-files <a,b>
 vibedebt sync-batch [--repo <dir>] [--file <notes.json>] [--only-missing] [--allow-secrets] [--no-html]
-vibedebt takeaway <slug> "<1줄 요약>" --verify
-vibedebt guardrail <slug> "<주의사항>"
 vibedebt recall [--repo <dir>] [--query <키워드>]
 vibedebt build [--repo <dir>] [--lang ko] [--editor vscode|cursor]
-vibedebt serve [--repo <dir>] [--port 4173] [--tutor-cmd "<cmd>"]
+vibedebt serve [--repo <dir>] [--port 4173]
 ```
 
 </details>
@@ -146,7 +141,7 @@ vibedebt serve [--repo <dir>] [--port 4173] [--tutor-cmd "<cmd>"]
 ## 개발 및 테스트
 
 ```bash
-npm test      # Node 내장 테스트 러너로 32개 단위·통합 테스트 실행
+npm test      # Node 내장 테스트 러너로 단위·통합 테스트 실행
 npm run demo  # 내장 MCP Gateway 데모 다시 빌드
 ```
 

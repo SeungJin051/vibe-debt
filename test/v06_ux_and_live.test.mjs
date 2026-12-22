@@ -43,9 +43,9 @@ test('setupAgents auto-detects installed agent dirs, symlinks skills idempotentl
     assert.equal(fs.existsSync(path.join(fakeHome, '.claude', 'skills', 'vibedebt-map')), false);
 
     const first = setupAgents({ homeDir: fakeHome, dryRun: false });
-    assert.equal(first.skillsCount, 5);
+    assert.equal(first.skillsCount, 4);
     assert.ok(fs.existsSync(path.join(fakeHome, '.gemini', 'config', 'plugins', 'vibedebt', 'plugin.json')));
-    assert.ok(fs.existsSync(path.join(fakeHome, '.claude', 'skills', 'vibedebt-study', 'SKILL.md')));
+    assert.ok(fs.existsSync(path.join(fakeHome, '.claude', 'skills', 'vibedebt-map', 'SKILL.md')));
     assert.ok(fs.existsSync(path.join(fakeHome, '.cursor', 'skills', 'vibedebt-infra', 'SKILL.md')));
 
     const second = setupAgents({ homeDir: fakeHome, dryRun: false });
@@ -65,8 +65,8 @@ test('vibedebt --help shows clean porcelain commands while help --all exposes pl
 
   const fullHelp = execFileSync(process.execPath, [CLI_PATH, 'help', '--all'], { encoding: 'utf8' });
   assert.match(fullHelp, /sync-note/);
-  assert.match(fullHelp, /takeaway/);
-  assert.match(fullHelp, /guardrail/);
+  assert.match(fullHelp, /sync-batch/);
+  assert.match(fullHelp, /recall/);
 });
 
 test('serve_atlas supports SSE /api/events live-reload, auto-port fallback, and v0.6 Atlas UI features', async () => {
@@ -108,7 +108,7 @@ test('serve_atlas supports SSE /api/events live-reload, auto-port fallback, and 
     assert.notEqual(secondary.port, primary.port);
     assert.equal(secondary.port, primary.port + 1);
 
-    // Connect to SSE /api/events and trigger an update via /api/verify
+    // Connect to SSE /api/events and trigger a file-watch update via syncNote
     const sseReceived = await new Promise((resolve, reject) => {
       const req = http.get(`${primary.url}/api/events`, (res) => {
         assert.equal(res.statusCode, 200);
@@ -118,11 +118,22 @@ test('serve_atlas supports SSE /api/events live-reload, auto-port fallback, and 
           buf += chunk.toString('utf8');
           if (buf.includes('event: connected') && !buf.includes('triggered')) {
             buf += 'triggered';
-            fetch(`${primary.url}/api/verify`, {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ target: 'checkout-flow' }),
-            }).catch(reject);
+            setTimeout(() => {
+              try {
+                syncNote({
+                  repoPath: repo,
+                  atlasDir: atlas,
+                  repoSlug: 'v06-app',
+                  type: 'flow',
+                  slug: 'checkout-flow',
+                  title: 'Flow: Checkout (Updated)',
+                  sourceFiles: ['src/index.ts'],
+                  autoContent: '## Execution Flow\n1. Updated call to `src/index.ts:1`.',
+                });
+              } catch (err) {
+                reject(err);
+              }
+            }, 40);
           }
           if (buf.includes('event: update')) {
             req.destroy();

@@ -8,11 +8,9 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { checkAtlas } from '../scripts/check_atlas.mjs';
 import { initRepoConfig } from '../scripts/config.mjs';
-import { buildDesk } from '../scripts/desk.mjs';
 import { formatMcpConfig } from '../scripts/mcp_server.mjs';
 import { startAtlasServer } from '../scripts/serve_atlas.mjs';
 import { syncNoteBatch } from '../scripts/sync_note.mjs';
-import { addGuardrail } from '../scripts/verify_note.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const CLI_PATH = path.resolve(__dirname, '../bin/vibedebt.mjs');
@@ -74,13 +72,6 @@ function makeFixture() {
     ],
   });
 
-  addGuardrail({
-    repoPath: repo,
-    atlasDir: atlas,
-    target: 'auth-mod',
-    rule: 'Never skip JWT signature verification',
-  });
-
   return { base, repo, atlas };
 }
 
@@ -132,7 +123,7 @@ function sendMcpRequests(args, requests) {
   });
 }
 
-test('checkAtlas detects warnings (orphan module) vs errors (broken wikilink, drifted anchor) and enforces --strict', () => {
+test('checkAtlas detects warnings (orphan module) vs errors (broken wikilink, drifted anchor) and enforces --strict', async () => {
   const { base, repo, atlas } = makeFixture();
   try {
     const baseReport = checkAtlas({ repoPath: repo, atlasDir: atlas, strict: false });
@@ -142,6 +133,16 @@ test('checkAtlas detects warnings (orphan module) vs errors (broken wikilink, dr
 
     const strictReport = checkAtlas({ repoPath: repo, atlasDir: atlas, strict: true });
     assert.equal(strictReport.ok, false);
+
+    // Live server /api/check responds cleanly
+    const srv = await startAtlasServer({ repoPath: repo, atlasDir: atlas, port: 0, watch: false });
+    try {
+      const checkRes = await httpGetJson(`${srv.url}/api/check`);
+      assert.equal(checkRes.status, 200);
+      assert.equal(checkRes.json.ok, true);
+    } finally {
+      await new Promise((r) => srv.server.close(r));
+    }
 
     // Introduce a broken wikilink and out-of-range line anchor
     const modPath = path.join(baseReport.repoAtlasDir, 'modules', 'orphan-billing.md');
@@ -160,37 +161,6 @@ test('checkAtlas detects warnings (orphan module) vs errors (broken wikilink, dr
   }
 });
 
-test('buildDesk prioritizes active-diff guardrails, stale notes, and studyQueue, and /api/desk + /api/check respond', async () => {
-  const { base, repo, atlas } = makeFixture();
-  try {
-    // Dirty src/auth.ts to trigger active-diff priority and staleness
-    fs.appendFileSync(path.join(repo, 'src', 'auth.ts'), 'export const dirty = 1;\n');
-
-    const desk = buildDesk({ repoPath: repo, atlasDir: atlas, limit: 3 });
-    assert.ok(desk.urgentActive.staleNotes.length >= 1);
-    assert.ok(
-      desk.urgentActive.activeGuardrails.some((g) => g.rule.includes('JWT') && g.priority === 'active-diff')
-    );
-    assert.equal(desk.studyQueue[0].slug, 'auth-flow', 'Active-diff flow should rank #1 in studyQueue');
-    assert.equal(desk.hygiene.ok, true);
-
-    const srv = await startAtlasServer({ repoPath: repo, atlasDir: atlas, port: 0, watch: false });
-    try {
-      const deskRes = await httpGetJson(`${srv.url}/api/desk`);
-      assert.equal(deskRes.status, 200);
-      assert.equal(deskRes.json.studyQueue[0].slug, 'auth-flow');
-
-      const checkRes = await httpGetJson(`${srv.url}/api/check`);
-      assert.equal(checkRes.status, 200);
-      assert.equal(checkRes.json.ok, true);
-    } finally {
-      await new Promise((r) => srv.server.close(r));
-    }
-  } finally {
-    fs.rmSync(base, { recursive: true, force: true });
-  }
-});
-
 test('vibedebt mcp runs stdio JSON-RPC 2.0 E2E with read-only default, --write unlock, and --print-config', async () => {
   const { base, repo, atlas } = makeFixture();
   try {
@@ -200,28 +170,25 @@ test('vibedebt mcp runs stdio JSON-RPC 2.0 E2E with read-only default, --write u
       [
         { jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2024-11-05' } },
         { jsonrpc: '2.0', id: 2, method: 'tools/list', params: {} },
-        { jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'vibedebt_desk', arguments: {} } },
+        { jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'vibedebt_recall', arguments: { query: 'auth' } } },
         {
           jsonrpc: '2.0',
           id: 4,
           method: 'tools/call',
-          params: { name: 'vibedebt_record', arguments: { action: 'verify', target: 'auth-flow' } },
+          params: {
+            name: 'vibedebt_sync_batch',
+            arguments: { notes: [{ type: 'module', slug: 'blocked', title: 'Blocked', autoContent: 'x' }] },
+          },
         },
       ]
     );
 
     assert.equal(roResponses[0].result.serverInfo.name, 'vibedebt');
     const roToolNames = roResponses[1].result.tools.map((t) => t.name);
-    assert.deepEqual(roToolNames, [
-      'vibedebt_desk',
-      'vibedebt_recall',
-      'vibedebt_scan',
-      'vibedebt_check',
-      'vibedebt_study_prompt',
-    ]);
+    assert.deepEqual(roToolNames, ['vibedebt_recall', 'vibedebt_scan', 'vibedebt_check']);
     assert.equal(roResponses[2].result.isError, false);
-    const deskPayload = JSON.parse(roResponses[2].result.content[0].text);
-    assert.equal(deskPayload.summary.totalNotes, 4);
+    const recallPayload = JSON.parse(roResponses[2].result.content[0].text);
+    assert.ok(recallPayload.notes.length >= 1);
     assert.equal(roResponses[3].result.isError, true, 'Write tool must be blocked in read-only mode');
     assert.match(roResponses[3].result.content[0].text, /read-only/i);
 
@@ -234,13 +201,25 @@ test('vibedebt mcp runs stdio JSON-RPC 2.0 E2E with read-only default, --write u
           jsonrpc: '2.0',
           id: 2,
           method: 'tools/call',
-          params: { name: 'vibedebt_record', arguments: { action: 'verify', target: 'auth-flow' } },
+          params: {
+            name: 'vibedebt_sync_batch',
+            arguments: {
+              notes: [
+                {
+                  type: 'module',
+                  slug: 'mcp-added',
+                  title: 'Module: MCP Added',
+                  sourceFiles: ['src/auth.ts'],
+                  autoContent: 'Synced via MCP `--write`.',
+                },
+              ],
+            },
+          },
         },
       ]
     );
     const rwToolNames = rwResponses[0].result.tools.map((t) => t.name);
     assert.ok(rwToolNames.includes('vibedebt_sync_batch'));
-    assert.ok(rwToolNames.includes('vibedebt_record'));
     assert.equal(rwResponses[1].result.isError, false);
 
     // 3. Config snippet generator

@@ -89,5 +89,5 @@ node <plugin_root>/bin/vibedebt.mjs check --repo <repo_root>
 ### 5. Hand off concisely
 Report:
 - Synced/enriched note counts (`created`, `updated`, `skipped`) and `check` status
-- The generated `atlas.html` path (or suggest `vibedebt open` / `vibedebt desk`)
+- The generated `atlas.html` path (or suggest `vibedebt open`)
 - Offer **Tier 2 Deepening** on demand (e.g., "Say which flow or module you want traced deeper next") rather than mapping the entire repo in one 12-minute pass.

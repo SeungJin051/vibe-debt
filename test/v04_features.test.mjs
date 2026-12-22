@@ -7,11 +7,9 @@ import { execFileSync } from 'node:child_process';
 import { initRepoConfig } from '../scripts/config.mjs';
 import { syncNote } from '../scripts/sync_note.mjs';
 import { checkStale } from '../scripts/check_stale.mjs';
-import { buildSessionInjection } from '../scripts/inject_context.mjs';
 import { scanRepo } from '../scripts/scan_repo.mjs';
 import { startAtlasServer } from '../scripts/serve_atlas.mjs';
 import {
-  appendGuardrailToBody,
   extractFileLineAnchors,
   extractPipelineStages,
   extractSchemaGraph,
@@ -68,10 +66,6 @@ test('dynamic header mapping parses 3-column and reordered ERD/pipeline tables +
     { file: 'src/router.ts', line: 42 },
     { file: 'deploy/nginx.conf', line: 10 },
   ]);
-
-  const body = '# Note\n\n<!-- vibedebt:auto:start -->\nAuto\n<!-- vibedebt:auto:end -->\n\n## Guardrails\n- Rule 1\n';
-  const next = appendGuardrailToBody(body, 'Rule 2');
-  assert.match(next, /- Rule 1\n- Rule 2\n/);
 });
 
 test('checkStale ignores whitespace-only formatting edits and flags drifted out-of-range file:line anchors', () => {
@@ -117,52 +111,6 @@ test('checkStale ignores whitespace-only formatting edits and flags drifted out-
   }
 });
 
-test('inject_context prioritizes guardrails matching actively edited working-tree files', () => {
-  const { root, repoDir, atlasDir, homeDir } = setupRepo('vibedebt-rank-test-');
-  const prevHome = process.env.VIBEDEBT_HOME;
-  process.env.VIBEDEBT_HOME = homeDir;
-
-  try {
-    fs.writeFileSync(path.join(repoDir, 'src', 'alpha.ts'), 'export const a = 1;\n');
-    fs.writeFileSync(path.join(repoDir, 'src', 'zebra.ts'), 'export const z = 2;\n');
-    gitInitCommit(repoDir);
-    initRepoConfig({ repoPath: repoDir, atlasDir, slug: 'rank-demo' });
-
-    const alphaNote = syncNote({
-      repoPath: repoDir,
-      type: 'module',
-      slug: 'alpha-mod',
-      title: 'Alpha Mod',
-      sourceFiles: ['src/alpha.ts'],
-      autoContent: '## Info\nAlpha',
-    });
-    const zebraNote = syncNote({
-      repoPath: repoDir,
-      type: 'module',
-      slug: 'zebra-mod',
-      title: 'Zebra Mod',
-      sourceFiles: ['src/zebra.ts'],
-      autoContent: '## Info\nZebra',
-    });
-
-    fs.appendFileSync(alphaNote.notePath, '\n- Alpha unrelated rule\n', 'utf8');
-    fs.appendFileSync(zebraNote.notePath, '\n- Zebra critical active rule\n', 'utf8');
-
-    // Edit src/zebra.ts -> Zebra guardrail must jump ahead of Alpha even though Alpha sorts first alphabetically
-    fs.writeFileSync(path.join(repoDir, 'src', 'zebra.ts'), 'export const z = 99;\n');
-    const out = buildSessionInjection({ cwd: repoDir });
-    const msg = out.injectSteps[0].systemMessage.systemMessage;
-    const zebraIdx = msg.indexOf('[active] [Zebra Mod] Zebra critical active rule');
-    const alphaIdx = msg.indexOf('[Alpha Mod] Alpha unrelated rule');
-    assert.ok(zebraIdx !== -1, 'Expected active tag on Zebra guardrail');
-    assert.ok(alphaIdx !== -1);
-    assert.ok(zebraIdx < alphaIdx, 'Active working-tree guardrail must appear before unrelated guardrails');
-  } finally {
-    process.env.VIBEDEBT_HOME = prevHome;
-    fs.rmSync(root, { recursive: true, force: true });
-  }
-});
-
 test('scanRepo discovers stacks, entrypoints, infra/schema/pipeline files, and git hotspots', () => {
   const { root, repoDir } = setupRepo('vibedebt-scan-test-');
   try {
@@ -188,7 +136,7 @@ test('scanRepo discovers stacks, entrypoints, infra/schema/pipeline files, and g
   }
 });
 
-test('vibedebt serve serves live Atlas HTML and persists 1-click verify + inline guardrails to Markdown', async () => {
+test('vibedebt serve serves read-only live Atlas HTML, /api/dataset, and /api/check', async () => {
   const { root, repoDir, atlasDir, homeDir } = setupRepo('vibedebt-serve-test-');
   const prevHome = process.env.VIBEDEBT_HOME;
   process.env.VIBEDEBT_HOME = homeDir;
@@ -199,7 +147,7 @@ test('vibedebt serve serves live Atlas HTML and persists 1-click verify + inline
     gitInitCommit(repoDir);
     initRepoConfig({ repoPath: repoDir, atlasDir, slug: 'serve-demo', editorScheme: 'cursor' });
 
-    const note = syncNote({
+    syncNote({
       repoPath: repoDir,
       type: 'module',
       slug: 'router',
@@ -219,31 +167,19 @@ test('vibedebt serve serves live Atlas HTML and persists 1-click verify + inline
     const scripts = [...html.matchAll(/<script(?:\s+[^>]*)?>([\s\S]*?)<\/script>/g)];
     assert.doesNotThrow(() => new Function(scripts[1][1]));
 
-    // 2. POST /api/verify marks note verified on disk
-    const verifyRes = await fetch(`${started.url}/api/verify`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ target: 'router', unverify: false }),
-    });
-    assert.equal(verifyRes.status, 200);
-    const verifyJson = await verifyRes.json();
-    assert.equal(verifyJson.ok, true);
-    assert.equal(verifyJson.dataset.stats.verified, 1);
-    assert.match(fs.readFileSync(note.notePath, 'utf8'), /status: verified/);
+    // 2. GET /api/dataset returns cached ontology payload
+    const dsRes = await fetch(`${started.url}/api/dataset`);
+    assert.equal(dsRes.status, 200);
+    const dsJson = await dsRes.json();
+    assert.equal(dsJson.nodes.length, 1);
+    assert.equal(dsJson.nodes[0].slug, 'router');
+    assert.equal(dsJson.editorScheme, 'cursor');
 
-    // 3. POST /api/guardrail appends rule without touching auto-block
-    const grRes = await fetch(`${started.url}/api/guardrail`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ target: 'router', rule: 'Never bypass timeout middleware' }),
-    });
-    assert.equal(grRes.status, 200);
-    const grJson = await grRes.json();
-    assert.equal(grJson.ok, true);
-    assert.equal(grJson.dataset.stats.guardrails, 1);
-    const mdAfter = fs.readFileSync(note.notePath, 'utf8');
-    assert.match(mdAfter, /Never bypass timeout middleware/);
-    assert.match(mdAfter, /Dispatches calls at `src\/router\.ts:1`\./);
+    // 3. GET /api/check returns hygiene report
+    const checkRes = await fetch(`${started.url}/api/check`);
+    assert.equal(checkRes.status, 200);
+    const checkJson = await checkRes.json();
+    assert.equal(checkJson.ok, true);
   } finally {
     if (started) {
       await new Promise((resolve) => started.server.close(resolve));

@@ -11,7 +11,6 @@ import path from 'node:path';
 import { deriveRepoSlug, getRemoteOriginUrl, getRepoRoot } from './lib/git.mjs';
 import { ATLAS_SUBDIRS, runCli } from './lib/shared.mjs';
 
-const ALLOWED_TUTORS = new Set(['auto', 'claude', 'codex', 'gemini', 'custom']);
 let configCache = null;
 
 export function getVibedebtHome() {
@@ -50,12 +49,6 @@ export function normalizeEditorScheme(scheme, fallback = 'vscode') {
   return scheme.trim().toLowerCase().replace(/[^a-z0-9+.-]/g, '') || fallback;
 }
 
-export function normalizeTutorProvider(provider, fallback = 'auto') {
-  if (!provider || typeof provider !== 'string') return fallback;
-  const cleaned = provider.trim().toLowerCase();
-  return ALLOWED_TUTORS.has(cleaned) ? cleaned : fallback;
-}
-
 export function loadConfig() {
   const configPath = getConfigPath();
   let stat = null;
@@ -63,23 +56,10 @@ export function loadConfig() {
     stat = fs.statSync(configPath);
   } catch {
     configCache = null;
-    return {
-      version: 1,
-      defaultAtlasDir: getDefaultAtlasDir(),
-      defaultLanguage: 'en',
-      editorScheme: 'vscode',
-      tutorProvider: 'auto',
-      tutorCommand: '',
-      repos: {},
-    };
+    return { version: 1, defaultAtlasDir: getDefaultAtlasDir(), defaultLanguage: 'en', editorScheme: 'vscode', repos: {} };
   }
 
-  if (
-    configCache &&
-    configCache.path === configPath &&
-    configCache.mtimeMs === stat.mtimeMs &&
-    configCache.size === stat.size
-  ) {
+  if (configCache && configCache.path === configPath && configCache.mtimeMs === stat.mtimeMs && configCache.size === stat.size) {
     return structuredClone(configCache.data);
   }
 
@@ -89,8 +69,6 @@ export function loadConfig() {
     defaultAtlasDir: raw.defaultAtlasDir ?? getDefaultAtlasDir(),
     defaultLanguage: normalizeLanguage(raw.defaultLanguage, 'en'),
     editorScheme: normalizeEditorScheme(raw.editorScheme, 'vscode'),
-    tutorProvider: normalizeTutorProvider(raw.tutorProvider, 'auto'),
-    tutorCommand: typeof raw.tutorCommand === 'string' ? raw.tutorCommand : '',
     repos: raw.repos ?? {},
   };
   configCache = { path: configPath, mtimeMs: stat.mtimeMs, size: stat.size, data: parsed };
@@ -107,27 +85,19 @@ export function saveConfig(config) {
   return configPath;
 }
 
-/**
- * Register a repository in ~/.vibedebt/config.json and ensure external Atlas folders exist.
- */
 export function initRepoConfig({
   repoPath = process.cwd(),
   atlasDir = '',
   slug = '',
   language = '',
   editorScheme = '',
-  tutorProvider = '',
-  tutorCommand = '',
   allowInsideRepo = false,
 } = {}) {
   const resolvedInput = path.resolve(expandHome(repoPath));
   const repoRoot = getRepoRoot(resolvedInput) ?? resolvedInput;
   const remoteUrl = slug ? '' : getRemoteOriginUrl(repoRoot);
   const config = loadConfig();
-
-  const resolvedAtlas = path.resolve(
-    expandHome(atlasDir || config.defaultAtlasDir || getDefaultAtlasDir())
-  );
+  const resolvedAtlas = path.resolve(expandHome(atlasDir || config.defaultAtlasDir || getDefaultAtlasDir()));
 
   if (!allowInsideRepo && isSubPath(repoRoot, resolvedAtlas)) {
     throw new Error(
@@ -138,47 +108,24 @@ export function initRepoConfig({
   const repoSlug = slug || deriveRepoSlug(repoRoot, remoteUrl);
   const resolvedLang = normalizeLanguage(language || config.defaultLanguage, 'en');
   const resolvedEditor = normalizeEditorScheme(editorScheme || config.editorScheme, 'vscode');
-  const resolvedTutor = normalizeTutorProvider(tutorProvider || config.tutorProvider, 'auto');
-  const resolvedTutorCmd =
-    typeof tutorCommand === 'string' && tutorCommand.trim()
-      ? tutorCommand.trim()
-      : config.tutorCommand || '';
 
   config.repos[repoRoot] = {
     slug: repoSlug,
     atlasDir: resolvedAtlas,
     language: resolvedLang,
     editorScheme: resolvedEditor,
-    tutorProvider: resolvedTutor,
-    ...(resolvedTutorCmd ? { tutorCommand: resolvedTutorCmd } : {}),
     remoteUrl,
     updatedAt: new Date().toISOString(),
   };
 
   const configPath = saveConfig(config);
-
   const repoAtlasDir = path.join(resolvedAtlas, 'repos', repoSlug);
-  for (const sub of ATLAS_SUBDIRS) {
-    fs.mkdirSync(path.join(repoAtlasDir, sub), { recursive: true });
-  }
+  for (const sub of ATLAS_SUBDIRS) fs.mkdirSync(path.join(repoAtlasDir, sub), { recursive: true });
   fs.mkdirSync(path.join(resolvedAtlas, 'concepts'), { recursive: true });
 
-  return {
-    configPath,
-    repoRoot,
-    repoSlug,
-    language: resolvedLang,
-    editorScheme: resolvedEditor,
-    tutorProvider: resolvedTutor,
-    tutorCommand: resolvedTutorCmd,
-    atlasDir: resolvedAtlas,
-    repoAtlasDir,
-  };
+  return { configPath, repoRoot, repoSlug, language: resolvedLang, editorScheme: resolvedEditor, atlasDir: resolvedAtlas, repoAtlasDir };
 }
 
-/**
- * Resolve the external Atlas configuration for any directory inside a repository.
- */
 export function resolveRepoContext(cwd = process.cwd(), overrides = {}) {
   const resolvedCwd = path.resolve(expandHome(cwd));
   const repoRoot = getRepoRoot(resolvedCwd) ?? resolvedCwd;
@@ -196,13 +143,6 @@ export function resolveRepoContext(cwd = process.cwd(), overrides = {}) {
 
   const language = normalizeLanguage(overrides.language || entry?.language || config.defaultLanguage, 'en');
   const editorScheme = normalizeEditorScheme(overrides.editorScheme || entry?.editorScheme || config.editorScheme, 'vscode');
-  const tutorProvider = normalizeTutorProvider(overrides.tutorProvider || entry?.tutorProvider || config.tutorProvider, 'auto');
-  const tutorCommand =
-    (typeof overrides.tutorCommand === 'string' && overrides.tutorCommand.trim()) ||
-    entry?.tutorCommand ||
-    config.tutorCommand ||
-    '';
-
   const repoAtlasDir = path.join(atlasDir, 'repos', repoSlug);
   const configured = Boolean(entry) || fs.existsSync(repoAtlasDir);
 
@@ -212,8 +152,6 @@ export function resolveRepoContext(cwd = process.cwd(), overrides = {}) {
     repoSlug,
     language,
     editorScheme,
-    tutorProvider,
-    tutorCommand,
     atlasDir,
     repoAtlasDir,
     conceptsDir: path.join(atlasDir, 'concepts'),

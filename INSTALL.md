@@ -1,12 +1,12 @@
 # Installing `vibedebt`
 
-`vibedebt` ships as plain Agent Skills, rules, a `SessionStart` hook, a built-in stdio MCP server, and zero-dependency Node.js 22+ ESM scripts (`.mjs`). No `npm install` or binary compilation is required.
+`vibedebt` ships as plain Agent Skills, rules, a built-in stdio MCP server, and zero-dependency Node.js 22+ ESM scripts (`.mjs`). No `npm install` or binary compilation is required.
 
 ---
 
 ## 1. Antigravity (`agy` CLI / App / IDE)
 
-Install directly as a native Antigravity plugin (loads `plugin.json`, `hooks.json`, `rules/AGENTS.md`, and all 5 skills globally without touching any team repo):
+Install directly as a native Antigravity plugin (loads `plugin.json`, `rules/AGENTS.md`, and all 4 skills globally without touching any team repo):
 
 ```bash
 agy plugin install https://github.com/SeungJin051/vibedebt
@@ -45,7 +45,7 @@ npm link --prefix ~/.local ~/.vibedebt/plugin
 
 ## 3. Optional: Connect the Built-in MCP Server
 
-`vibedebt mcp` runs a zero-dependency stdio JSON-RPC 2.0 MCP server (read-only by default; pass `--write` to unlock batch note writes and verification recording). Print a ready-to-paste config snippet for your agent:
+`vibedebt mcp` runs a zero-dependency stdio JSON-RPC 2.0 MCP server (read-only by default; pass `--write` to unlock batch note writes). Print a ready-to-paste config snippet for your agent:
 
 ```bash
 node ~/.vibedebt/plugin/bin/vibedebt.mjs mcp --print-config claude
