@@ -640,8 +640,7 @@ export function renderAtlasHtml(dataset) {
       flows: '실행 흐름', types: '오브젝트 그룹', atlasSummary: '아틀라스 현황',
       searchPlaceholder: '기능, 파일명, 키워드 검색...',
       staleBanner: '코드 변경으로 업데이트가 필요한 노트가 {n}개 있습니다.', reviewNow: '변경된 노드 보기',
-      edgesFaint: '선: 전체 표시', edgesSelected: '선: 선택 시만', isolate: '이웃 집중 (E)', fit: '맞춤 (F)',
-      resetPos: '배치 초기화', playTrace: '흐름 재생 (T)', stopTrace: '중지 (T)',
+      fit: '맞춤', fitTitle: '화면 맞춤 · 배치 정렬 (F)', playTrace: '흐름 재생 (T)', stopTrace: '중지 (T)',
       filterAll: '전체', filterStale: '코드 변경됨',
       expandDocs: '전체 문서', backToGraph: '이전으로 (Esc)',
       hints: '노드/연결선 클릭: 설명 & 연결 계약 · 브라우저 ←/→ 뒤로가기 · ⌘K · 1/2/3 뷰 · J/K · Space 문서',
@@ -660,8 +659,7 @@ export function renderAtlasHtml(dataset) {
       flows: 'Execution Flows', types: 'Object Groups', atlasSummary: 'Atlas Overview',
       searchPlaceholder: 'Search flows, files, keywords...',
       staleBanner: '{n} mapped notes are stale against current code changes.', reviewNow: 'Filter stale',
-      edgesFaint: 'Edges: Show all', edgesSelected: 'Edges: On select', isolate: 'Isolate 1-hop (E)', fit: 'Fit (F)',
-      resetPos: 'Reset Layout', playTrace: 'Play Trace (T)', stopTrace: 'Stop (T)',
+      fit: 'Fit', fitTitle: 'Fit view & reset layout (F)', playTrace: 'Play Trace (T)', stopTrace: 'Stop (T)',
       filterAll: 'All', filterStale: 'Stale',
       expandDocs: 'Full Docs', backToGraph: 'Back (Esc)',
       hints: 'Click nodes or edges for explanation & contracts · Browser ←/→ History · ⌘K · 1/2/3 Views · J/K · Space Docs',
@@ -695,8 +693,6 @@ export function renderAtlasHtml(dataset) {
     activeFlowId: null,
     enabledTypes: new Set(['flow', 'module', 'schema', 'infra', 'pipeline']),
     statusFilter: 'all',
-    edgeMode: 'faint',
-    isolateMode: false,
     railCollapsed: false,
     inspCollapsed: false,
     bannerDismissed: false,
@@ -870,20 +866,13 @@ export function renderAtlasHtml(dataset) {
     if (state.statusFilter === 'stale') list = list.filter((n) => n.stale);
     else if (state.statusFilter === 'draft') list = list.filter((n) => n.status !== 'verified');
     else if (state.statusFilter === 'guardrail') list = list.filter((n) => (n.guardrails || []).length > 0);
-    if (state.isolateMode && state.selectedId && nodeById.has(state.selectedId)) {
-      const keep = new Set([state.selectedId]);
-      for (const e of edgeList) {
-        if (e.source === state.selectedId) keep.add(e.target);
-        if (e.target === state.selectedId) keep.add(e.source);
-      }
-      list = list.filter((n) => keep.has(n.id));
-    }
     return list;
   }
 
   /* =====================================================================
      3. ONTOLOGY DETERMINISTIC BOX-AWARE FORCE LAYOUT + LOCALSTORAGE
      ===================================================================== */
+  let hasCustomLayout = false;
   function posStorageKey() {
     return 'vibedebt-obs-pos-v71:' + (DATA.repoSlug || 'default');
   }
@@ -896,10 +885,12 @@ export function renderAtlasHtml(dataset) {
         for (const [id, p] of Object.entries(obj)) {
           if (p && typeof p.x === 'number' && typeof p.y === 'number') obsPos.set(id, { x: p.x, y: p.y });
         }
+        if (obsPos.size > 0) hasCustomLayout = true;
       }
     } catch {}
   }
   function savePositions() {
+    hasCustomLayout = true;
     try {
       const obj = {};
       for (const [id, p] of obsPos.entries()) obj[id] = { x: Math.round(p.x), y: Math.round(p.y) };
@@ -920,6 +911,7 @@ export function renderAtlasHtml(dataset) {
     if (!forceReset && mapNodes.every((n) => obsPos.has(n.id))) return;
     if (forceReset) {
       obsPos.clear();
+      hasCustomLayout = false;
       try { localStorage.removeItem(posStorageKey()); } catch {}
     }
 
@@ -1514,17 +1506,15 @@ export function renderAtlasHtml(dataset) {
       maxY = Math.max(...ys) + 52;
     }
 
-    stage.innerHTML =
-      '<div class="subbar">' +
-        '<div class="subbar-g">' +
+    const subbarHtml = staleTotal > 0
+      ? '<div class="subbar"><div class="subbar-g">' +
           '<button class="chip ' + (state.statusFilter === 'all' ? 'active' : '') + '" data-sf="all">' + esc(t('filterAll')) + ' (' + visNodes.length + ')</button>' +
-          (staleTotal > 0 ? '<button class="chip stale-chip ' + (state.statusFilter === 'stale' ? 'active' : '') + '" data-sf="stale">' + esc(t('filterStale')) + ' (' + staleTotal + ')</button>' : '') +
-        '</div>' +
-        '<div class="subbar-g">' +
-          '<button class="chip ' + (state.edgeMode === 'selected' ? 'active' : '') + '" id="edgeModeBtn">' + esc(state.edgeMode === 'faint' ? t('edgesFaint') : t('edgesSelected')) + '</button>' +
-          '<button class="chip ' + (state.isolateMode ? 'active' : '') + '" id="isoBtn">' + esc(t('isolate')) + '</button>' +
-        '</div>' +
-      '</div>' +
+          '<button class="chip stale-chip ' + (state.statusFilter === 'stale' ? 'active' : '') + '" data-sf="stale">' + esc(t('filterStale')) + ' (' + staleTotal + ')</button>' +
+        '</div></div>'
+      : '';
+
+    stage.innerHTML =
+      subbarHtml +
       '<div class="canvas-wrap" id="canvasWrap">' +
         '<div class="canvas-legend">' +
           '<span class="leg-item"><span class="legend-dot" style="background:' + typeColor('flow') + '"></span>' + esc(typeLabel('flow')) + '</span>' +
@@ -1556,15 +1546,15 @@ export function renderAtlasHtml(dataset) {
                 const na = nodeById.get(e.source), nb = nodeById.get(e.target);
                 if (!a || !b) return '';
                 const seg = rectEdgeLine(a.x, a.y, measureNodeBox(na), b.x, b.y, measureNodeBox(nb));
-                let cls = state.edgeMode === 'selected' ? 'hidden-calm' : '';
-                let marker = state.edgeMode === 'selected' ? '' : 'marker-end="url(#arrBase)"';
+                let cls = '';
+                let marker = 'marker-end="url(#arrBase)"';
                 if (selEdge) {
                   if (e.key === selEdge.key) { cls = 'hi-edge-sel'; marker = 'marker-end="url(#arrOut)"'; }
-                  else { cls = state.edgeMode === 'selected' ? 'hidden-calm' : 'dim'; marker = ''; }
+                  else { cls = 'dim'; marker = ''; }
                 } else if (selId) {
                   if (e.target === selId) { cls = 'hi-in'; marker = 'marker-end="url(#arrIn)"'; }
                   else if (e.source === selId) { cls = 'hi-out'; marker = 'marker-end="url(#arrOut)"'; }
-                  else { cls = state.edgeMode === 'selected' ? 'hidden-calm' : 'dim'; marker = ''; }
+                  else { cls = 'dim'; marker = ''; }
                 }
                 return '<g class="obs-edge-g" data-ekey="' + esc(e.key) + '" data-src="' + esc(e.source) + '" data-tgt="' + esc(e.target) + '" data-contract="' + esc(e.contract) + '">' +
                   '<line class="obs-edge-hit" x1="' + seg.x1.toFixed(1) + '" y1="' + seg.y1.toFixed(1) + '" x2="' + seg.x2.toFixed(1) + '" y2="' + seg.y2.toFixed(1) + '" />' +
@@ -1594,20 +1584,11 @@ export function renderAtlasHtml(dataset) {
           '<button class="hud-btn" id="zOut">−</button>' +
           '<span class="hud-btn" id="zPct" style="cursor:default;font-family:var(--font-mono)">' + Math.round(cam.scale * 100) + '%</span>' +
           '<button class="hud-btn" id="zIn">+</button><span class="hud-sep"></span>' +
-          '<button class="hud-btn" id="fitB">' + esc(t('fit')) + '</button>' +
-          '<button class="hud-btn" id="resetPosB">' + esc(t('resetPos')) + '</button>' +
+          '<button class="hud-btn" id="fitB" title="' + esc(t('fitTitle')) + '">' + esc(t('fit')) + '</button>' +
         '</div>' +
       '</div>';
 
     stage.querySelectorAll('[data-sf]').forEach((b) => b.addEventListener('click', () => { state.statusFilter = b.getAttribute('data-sf'); renderStage(true); }));
-    document.getElementById('edgeModeBtn').addEventListener('click', () => {
-      state.edgeMode = state.edgeMode === 'faint' ? 'selected' : 'faint';
-      updateHighlightInPlace();
-      document.getElementById('edgeModeBtn').textContent = state.edgeMode === 'faint' ? t('edgesFaint') : t('edgesSelected');
-      document.getElementById('edgeModeBtn').classList.toggle('active', state.edgeMode === 'selected');
-    });
-    document.getElementById('isoBtn').addEventListener('click', () => { state.isolateMode = !state.isolateMode; renderStage(true); });
-    document.getElementById('resetPosB')?.addEventListener('click', () => { ensureObsidianLayout(true); renderStage(true); });
 
     bindCanvasInteractions(false);
     if (refit) fitCanvasToWorld(false);
@@ -1628,13 +1609,11 @@ export function renderAtlasHtml(dataset) {
       line.removeAttribute('marker-end');
       if (selKey) {
         if (k === selKey) { line.classList.add('hi-edge-sel'); line.setAttribute('marker-end', 'url(#arrOut)'); inN.add(s); outN.add(tg); }
-        else line.classList.add(state.edgeMode === 'selected' ? 'hidden-calm' : 'dim');
+        else line.classList.add('dim');
       } else if (selId && tg === selId) {
         line.classList.add('hi-in'); line.setAttribute('marker-end', 'url(#arrIn)'); inN.add(s);
       } else if (selId && s === selId) {
         line.classList.add('hi-out'); line.setAttribute('marker-end', 'url(#arrOut)'); outN.add(tg);
-      } else if (state.edgeMode === 'selected') {
-        line.classList.add('hidden-calm');
       } else if (selId) {
         line.classList.add('dim');
       } else {
@@ -1722,7 +1701,7 @@ export function renderAtlasHtml(dataset) {
           '<button class="hud-btn" id="zOut">−</button>' +
           '<span class="hud-btn" id="zPct" style="cursor:default;font-family:var(--font-mono)">' + Math.round(cam.scale * 100) + '%</span>' +
           '<button class="hud-btn" id="zIn">+</button><span class="hud-sep"></span>' +
-          '<button class="hud-btn" id="fitB">' + esc(t('fit')) + '</button>' +
+          '<button class="hud-btn" id="fitB" title="' + esc(t('fitTitle')) + '">' + esc(t('fit')) + '</button>' +
         '</div>' +
       '</div>';
 
@@ -2168,7 +2147,10 @@ export function renderAtlasHtml(dataset) {
 
     document.getElementById('zIn')?.addEventListener('click', () => { cam.scale = Math.min(2.2, cam.scale * 1.2); applyCamera(); });
     document.getElementById('zOut')?.addEventListener('click', () => { cam.scale = Math.max(0.35, cam.scale * 0.82); applyCamera(); });
-    document.getElementById('fitB')?.addEventListener('click', () => fitCanvasToWorld(false));
+    document.getElementById('fitB')?.addEventListener('click', () => {
+      if (!isFlow && hasCustomLayout) { ensureObsidianLayout(true); renderStage(true); }
+      else fitCanvasToWorld(false);
+    });
   }
 
   /* =====================================================================
@@ -2229,14 +2211,10 @@ export function renderAtlasHtml(dataset) {
     if (pushHist && (state.selectedId !== id || state.selectedEdgeKey)) pushSnapshot();
     state.selectedId = id;
     state.selectedEdgeKey = null;
-    state.guardFormOpen = false;
-    state.studyAnswer = '';
-    state.studyError = '';
     state.recentIds = [id, ...state.recentIds.filter((x) => x !== id)].slice(0, 6);
     if (pushHist) syncUrlHash(true);
     if (state.view === 'ontology') {
-      if (state.isolateMode) renderStage(true);
-      else updateHighlightInPlace();
+      updateHighlightInPlace();
     } else if (state.view === 'flow') {
       document.querySelectorAll('.obs-node').forEach((el) => el.classList.toggle('selected', el.getAttribute('data-nid') === id));
     } else if (state.view === 'docs') renderStage(false);
@@ -2405,13 +2383,14 @@ export function renderAtlasHtml(dataset) {
     else if (k === 'escape') {
       if (state.view === 'docs') goBack();
       else if (state.traceTimer) stopTrace();
-      else if (state.isolateMode) { state.isolateMode = false; renderStage(true); }
       else { state.selectedId = null; state.selectedEdgeKey = null; updateHighlightInPlace(); renderChrome(); }
     }
     else if (k === '[') { state.railCollapsed = !state.railCollapsed; renderChrome(); }
     else if (k === ']') { state.inspCollapsed = !state.inspCollapsed; renderChrome(); }
-    else if (k === 'e') { state.isolateMode = !state.isolateMode; state.view !== 'ontology' ? switchView('ontology') : renderStage(true); }
-    else if (k === 'f') fitCanvasToWorld(Boolean(state.selectedId));
+    else if (k === 'f') {
+      if (state.view === 'ontology' && hasCustomLayout && !state.selectedId) { ensureObsidianLayout(true); renderStage(true); }
+      else fitCanvasToWorld(Boolean(state.selectedId));
+    }
     else if (k === 't') toggleFlowTrace();
     else if (k === 'j' || k === 'k') {
       const pool = visibleGraphNodes(); if (!pool.length) return;
