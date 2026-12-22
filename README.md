@@ -55,11 +55,11 @@ In whichever AI coding tool you use, ask normally:
 
 As notes are written to `~/.vibedebt/atlas/`, the browser view refreshes automatically over SSE.
 
-Inside the viewer (Linear dark aesthetic, strictly 2 views — **Graph** and **Docs**):
-- **Graph (Obsidian Ontology + 50:50 Split Reading Pane)**: circular ontology nodes on a calm, flicker-free seeded force-directed canvas built to stay readable at 40+ nodes (filled circle = understood, hollow ring = unverified debt, dashed crimson = stale; 60fps drag with saved layout; `▶ Play flow` (`T`)). Click any node to read its full Markdown explanation, `## How It Works`, `## Connection Contracts`, and `## Hidden Assumptions & Failure Modes` in the wide 50:50 reading pane; click any edge to inspect the exact contract and failure mode between two nodes. Real browser Back/Forward history (`location.hash`), topbar `←`/`→`, breadcrumbs, and `⌘K` recent items keep navigation effortless.
-- **Docs**: grouped documentation sidebar with a full-width Markdown reader, embedded interactive SVG table ERD (on schema docs), CI/CD stage tracks (on pipeline docs), clickable `file:line` IDE links, and a `View in Graph →` jump button.
-- **2-Min Briefing (`S`)**: works with any AI. Click `Copy prompt` to paste a grounded 2-minute walkthrough request into any chat, or run directly against a detected local CLI (`claude`, `codex`, `gemini`, or `--tutor-cmd "ollama run ..."`). Write a 1-line summary in your own words in the bottom repayment dock to save it and mark the item understood (`N` jumps to the next unreviewed item).
-- **Inline Guardrails**: click `+ Add rule` on any node to record legacy traps or "don't touch this" rules in Markdown. They are automatically injected on `SessionStart` (`hooks.json`), ranked by the files you are currently editing.
+Inside the viewer (Linear dark aesthetic, **pure read-only** architecture & feature explorer):
+- **Ontology Graph (`1`)**: hybrid compact pill nodes on a calm, box-aware force-directed canvas built to stay readable at 40+ nodes (capsule pill = Flow, crisp box = Module, subtle dashed border + geometric glyph = Schema / Pipeline / Infra, crimson dashed = stale). Directional arrows clip cleanly to node edges, lanes adapt dynamically to the repo, and dragging saves positions at 60fps.
+- **Unified 50:50 Reading Pane**: click any node to read everything in one pane with zero extra tabs or waits — instant **Quick Briefing** (summary, IN/OUT counts, clickable `file:line` IDE anchors), embedded SVG table ERD / CI stage tracks, full rendered Markdown (`## How It Works`, `## Hidden Assumptions & Failure Modes`), and **Connection Contracts** cards. Click any edge directly to inspect the contract and failure mode between two nodes. Styled dark X/Y scrollbars and horizontally scrollable tables keep long docs clean.
+- **Flow (`2`), List (`3`), Matrix & Full Docs (`Space`)**: trace end-to-end execution flows step-by-step (`T`), browse nodes grouped by Type or Layer (`J`/`K`), inspect layer coverage, or expand any note into a full-width reader.
+- **Native Navigation**: real browser Back/Forward history (`location.hash`), topbar `←`/`→`, breadcrumbs, and `⌘K` search with recent items.
 
 ---
 
@@ -139,7 +139,7 @@ vibedebt serve [--repo <dir>] [--port 4173] [--tutor-cmd "<cmd>"]
 
 </details>
 
-Keyboard shortcuts in the viewer: `/` or `Cmd/Ctrl+K` (search & recent), `S` (2-min briefing), `N` (next unreviewed), `T` (play flow), `F` (focus 1-hop neighborhood), `Alt+←`/`Alt+→` or browser Back/Forward (navigation history), `Esc` (close/clear).
+Keyboard shortcuts in the viewer: `/` or `Cmd/Ctrl+K` (search & recent), `1`/`2`/`3`/`Space` (Ontology / Flow / List / Full Docs), `J`/`K` (next/prev node), `E` (isolate 1-hop), `F` (fit canvas), `T` (play flow), `[`/`]` (toggle sidebars), `Alt+←`/`Alt+→` or browser Back/Forward (history), `Esc` (back/clear).
 
 ---
 
