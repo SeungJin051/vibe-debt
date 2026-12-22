@@ -169,11 +169,17 @@ test('Phase 1 Obsidian+Linear 50:50 UI compiles cleanly for 40 nodes with zero e
     assert.doesNotMatch(html, /<script[^>]+src=["']https?:/i);
     assert.doesNotMatch(html, /<link[^>]+href=["']https?:/i);
 
-    // Obsidian circular nodes + real hash history + clickable edges + no Notes & Guardrails tab
+    // Hybrid compact pill nodes + real hash history + clickable edges + read-only single pane + scrollbars
     assert.match(html, /obs-node/);
     assert.match(html, /hashchange/);
     assert.match(html, /selectEdge/);
+    assert.match(html, /brief-box/);
+    assert.match(html, /md-table-wrap/);
+    assert.match(html, /::-webkit-scrollbar/);
     assert.doesNotMatch(html, /메모 &amp; 규칙/);
+    assert.doesNotMatch(html, /repay-dock/);
+    assert.doesNotMatch(html, /2분 브리핑/);
+    assert.doesNotMatch(html, /오늘 갚을 이해 부채/);
 
     // Script parses cleanly under Node new Function
     const scriptMatches = [...html.matchAll(/<script(?:\s[^>]*)?>([\s\S]*?)<\/script>/g)];

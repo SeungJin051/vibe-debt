@@ -80,7 +80,13 @@ export function renderAtlasHtml(dataset) {
     --insp-w: clamp(410px, 46vw, 660px);
   }
 
-  * { box-sizing: border-box; }
+  * { box-sizing: border-box; scrollbar-width: thin; scrollbar-color: rgba(255,255,255,0.16) transparent; }
+  *::-webkit-scrollbar { width: 7px; height: 7px; }
+  *::-webkit-scrollbar-track { background: transparent; }
+  *::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.14); border-radius: 99px; border: 1.5px solid transparent; background-clip: content-box; }
+  *::-webkit-scrollbar-thumb:hover { background: rgba(255,255,255,0.28); background-clip: content-box; }
+  *::-webkit-scrollbar-corner { background: transparent; }
+
   html, body {
     margin: 0; padding: 0; height: 100%; width: 100%;
     background: var(--bg); color: var(--ink);
@@ -335,18 +341,12 @@ export function renderAtlasHtml(dataset) {
   .row-title { font-weight: 500; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .row-mono { font-family: var(--font-mono); font-size: 12px; color: var(--ink-3); white-space: nowrap; }
 
-  .page-wrap { flex: 1; overflow-y: auto; padding: 22px 28px 60px; max-width: 880px; width: 100%; margin: 0 auto; user-select: text; }
+  .page-wrap { flex: 1; overflow-y: auto; overflow-x: auto; padding: 22px 28px 60px; max-width: 920px; width: 100%; margin: 0 auto; user-select: text; }
   .page-h1 { font-size: 19px; font-weight: 600; margin: 0 0 4px; letter-spacing: -0.02em; }
   .page-sub { color: var(--ink-3); font-size: 13px; margin: 0 0 18px; }
-  .card-block { background: var(--bg-panel); border: 1px solid var(--border); border-radius: 8px; overflow: hidden; margin-bottom: 14px; }
-  .card-block-hdr { padding: 9px 14px; border-bottom: 1px solid var(--border); display: flex; align-items: center; justify-content: space-between; font-size: 12.5px; font-weight: 500; color: var(--ink-2); }
-  .card-row { padding: 11px 14px; border-bottom: 1px solid var(--border); display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-  .card-row:last-child { border-bottom: none; }
-  .card-row:hover { background: var(--bg-card-hover); }
 
   .pill { display: inline-flex; align-items: center; gap: 4px; padding: 1px 6px; border-radius: 4px; font-family: var(--font-mono); font-size: 11.5px; border: 1px solid var(--border); color: var(--ink-2); background: rgba(255,255,255,0.03); }
   .pill.stale { color: #f5b3af; background: var(--stale-bg); border-color: var(--stale-border); }
-  .pill.guard { color: #e8c78b; background: var(--guard-bg); border-color: var(--guard-border); }
 
   .matrix-table { width: 100%; border-collapse: collapse; background: var(--bg-panel); border: 1px solid var(--border); }
   .matrix-table th, .matrix-table td { padding: 10px 12px; border: 1px solid var(--border); text-align: center; font-size: 12.5px; }
@@ -354,7 +354,7 @@ export function renderAtlasHtml(dataset) {
   .mx-btn { width: 100%; border: none; background: transparent; color: var(--ink); padding: 5px; border-radius: 4px; cursor: pointer; font-family: var(--font-mono); font-size: 12.5px; }
   .mx-btn:hover { background: var(--bg-card-sel); }
 
-  /* ==================== SPLITTER & WIDE 50:50 READING PANE ==================== */
+  /* ==================== SPLITTER & WIDE 50:50 READ-ONLY PANE ==================== */
   .splitter { width: 4px; flex-shrink: 0; cursor: col-resize; background: transparent; transition: background 0.1s ease; }
   .splitter:hover, .splitter.dragging { background: rgba(255,255,255,0.22); }
 
@@ -375,19 +375,21 @@ export function renderAtlasHtml(dataset) {
     display: inline-flex; align-items: center; gap: 6px;
   }
   .btn-verify:hover { background: rgba(255,255,255,0.09); }
-  .btn-verify.done { background: var(--ink); color: var(--bg); border-color: var(--ink); font-weight: 600; }
 
-  .insp-tabs { display: flex; border-bottom: 1px solid var(--border); padding: 0 14px; gap: 4px; }
-  .insp-tab { border: none; background: transparent; color: var(--ink-3); padding: 8px 10px; font-size: 12.5px; font-weight: 500; cursor: pointer; border-bottom: 1.5px solid transparent; margin-bottom: -1px; }
-  .insp-tab:hover { color: var(--ink-2); }
-  .insp-tab.active { color: var(--ink); border-bottom-color: var(--ink); }
-
-  .insp-body { flex: 1; overflow-y: auto; padding: 16px 20px 28px; display: flex; flex-direction: column; gap: 18px; }
+  .insp-body { flex: 1; overflow-y: auto; overflow-x: hidden; padding: 16px 20px 32px; display: flex; flex-direction: column; gap: 18px; }
   .sec-title { font-size: 11.5px; font-weight: 600; color: var(--ink-3); letter-spacing: 0.03em; text-transform: uppercase; margin: 0 0 8px; display: flex; align-items: center; justify-content: space-between; }
 
+  /* Integrated Briefing Card (instant overview without extra clicks or LLM wait) */
+  .brief-box {
+    padding: 12px 14px; border-radius: 7px; background: var(--bg-card); border: 1px solid var(--border);
+    display: flex; flex-direction: column; gap: 8px;
+  }
+  .brief-summary { font-size: 13px; color: var(--ink); line-height: 1.55; }
+  .brief-meta { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+
   /* Rich Markdown Reader Typography inside Reading Pane & Docs */
-  .md-doc { color: var(--ink-2); font-size: 13.5px; line-height: 1.65; }
-  .md-doc h2 { font-size: 13px; font-weight: 600; color: var(--ink); margin: 16px 0 6px; padding-bottom: 4px; border-bottom: 1px solid var(--border); }
+  .md-doc { color: var(--ink-2); font-size: 13.5px; line-height: 1.65; min-width: 0; }
+  .md-doc h2 { font-size: 13px; font-weight: 600; color: var(--ink); margin: 18px 0 6px; padding-bottom: 4px; border-bottom: 1px solid var(--border); }
   .md-doc h2:first-child { margin-top: 0; }
   .md-doc h3 { font-size: 13px; font-weight: 600; color: var(--ink); margin: 12px 0 4px; }
   .md-doc p { margin: 0 0 10px; }
@@ -395,11 +397,14 @@ export function renderAtlasHtml(dataset) {
   .md-doc li { margin-bottom: 5px; }
   .md-doc strong { color: var(--ink); font-weight: 600; }
   .md-doc code { font-family: var(--font-mono); font-size: 12px; background: var(--code-bg); border: 1px solid var(--border); padding: 1px 5px; border-radius: 4px; color: var(--ink); }
-  .md-doc pre { background: var(--code-bg); border: 1px solid var(--border); border-radius: 6px; padding: 10px 12px; overflow-x: auto; margin: 8px 0 12px; }
-  .md-doc pre code { border: none; padding: 0; background: transparent; }
-  .md-doc table { width: 100%; border-collapse: collapse; margin: 8px 0 14px; font-size: 12.5px; }
-  .md-doc th, .md-doc td { border: 1px solid var(--border); padding: 6px 9px; text-align: left; vertical-align: top; }
-  .md-doc th { background: rgba(255,255,255,0.025); color: var(--ink); font-weight: 500; }
+  .md-doc pre { background: var(--code-bg); border: 1px solid var(--border); border-radius: 6px; padding: 10px 12px; overflow-x: auto; margin: 8px 0 12px; max-width: 100%; }
+  .md-doc pre code { border: none; padding: 0; background: transparent; white-space: pre; }
+  .md-table-wrap { width: 100%; overflow-x: auto; margin: 8px 0 14px; border: 1px solid var(--border); border-radius: 6px; }
+  .md-doc table { width: 100%; border-collapse: collapse; font-size: 12.5px; min-width: 420px; }
+  .md-doc th, .md-doc td { border-bottom: 1px solid var(--border); border-right: 1px solid var(--border); padding: 7px 10px; text-align: left; vertical-align: top; }
+  .md-doc th:last-child, .md-doc td:last-child { border-right: none; }
+  .md-doc tbody tr:last-child td { border-bottom: none; }
+  .md-doc th { background: rgba(255,255,255,0.03); color: var(--ink); font-weight: 500; white-space: nowrap; }
   .wikilink-btn {
     border: none; background: rgba(255,255,255,0.06); color: var(--ink);
     padding: 0 5px; border-radius: 4px; font-size: 12.5px; cursor: pointer;
@@ -409,7 +414,7 @@ export function renderAtlasHtml(dataset) {
   .code-ref {
     font-family: var(--font-mono); font-size: 12px; color: #93c5fd;
     background: rgba(147,197,253,0.08); border: 1px solid rgba(147,197,253,0.2);
-    padding: 0 5px; border-radius: 4px; text-decoration: none; display: inline-block;
+    padding: 1px 6px; border-radius: 4px; text-decoration: none; display: inline-block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   }
   .code-ref:hover { background: rgba(147,197,253,0.16); }
 
@@ -432,7 +437,6 @@ export function renderAtlasHtml(dataset) {
   .conn-desc { font-size: 12.5px; color: var(--ink-2); line-height: 1.5; }
   .conn-fail { font-size: 12px; color: #f1a7a3; border-left: 2px solid var(--stale); padding-left: 8px; margin-top: 2px; }
 
-  .guard-item { padding: 8px 10px; border-radius: 6px; background: var(--guard-bg); border: 1px solid var(--guard-border); color: #ebd09e; font-size: 12.5px; display: flex; align-items: flex-start; gap: 8px; }
   .debt-box { padding: 10px 12px; border-radius: 6px; background: var(--bg-card); border: 1px solid var(--border); font-size: 12.5px; color: var(--ink-2); line-height: 1.55; }
 
   /* Embedded ERD & Pipeline Track */
@@ -447,13 +451,6 @@ export function renderAtlasHtml(dataset) {
 
   .pipe-track { display: flex; align-items: center; gap: 8px; overflow-x: auto; padding: 10px; background: var(--bg-card); border: 1px solid var(--border); border-radius: 7px; }
   .pipe-stage { min-width: 144px; padding: 9px 11px; border-radius: 6px; background: var(--bg-panel); border: 1px solid var(--border-strong); flex-shrink: 0; }
-
-  /* Pinned Debt Repayment Bar */
-  .repay-dock { padding: 10px 18px; border-top: 1px solid var(--border); background: #0c0d10; display: flex; flex-direction: column; gap: 6px; }
-  .repay-label { font-size: 11.5px; color: var(--ink-3); display: flex; justify-content: space-between; }
-  .in-row { display: flex; gap: 6px; }
-  .text-in { flex: 1; background: var(--bg-input); border: 1px solid var(--border-strong); border-radius: 6px; padding: 6px 9px; font-size: 12.5px; outline: none; }
-  .text-in:focus { border-color: var(--border-sel); }
 
   /* ⌘K COMMAND PALETTE */
   .cmd-backdrop { position: fixed; inset: 0; background: rgba(0,0,0,0.62); backdrop-filter: blur(2px); display: none; align-items: flex-start; justify-content: center; padding-top: 12vh; z-index: 100; }
@@ -606,21 +603,16 @@ export function renderAtlasHtml(dataset) {
 
   const I18N = {
     ko: {
-      desk: '오늘 갚을 부채', views: '워크스페이스', allObjects: '온톨로지 그래프', matrix: '커버리지 매트릭스',
-      flows: '실행 흐름', types: '오브젝트 그룹', debtLeft: '남은 이해 부채',
+      views: '워크스페이스', allObjects: '온톨로지 그래프', matrix: '구조 매트릭스',
+      flows: '실행 흐름', types: '오브젝트 그룹', atlasSummary: '아틀라스 현황',
       searchPlaceholder: '기능, 파일명, 키워드 검색...',
-      staleBanner: '코드 변경으로 stale 상태인 노트가 {n}개 있습니다.', reviewNow: 'Desk 열기',
-      edgesFaint: '선: 은은하게', edgesSelected: '선: 선택 시만', isolate: '이웃 집중 (E)', fit: '맞춤 (F)',
+      staleBanner: '코드 변경으로 업데이트가 필요한 노트가 {n}개 있습니다.', reviewNow: '변경된 노드 보기',
+      edgesFaint: '선: 전체 표시', edgesSelected: '선: 선택 시만', isolate: '이웃 집중 (E)', fit: '맞춤 (F)',
       resetPos: '배치 초기화', playTrace: '흐름 재생 (T)', stopTrace: '중지 (T)',
-      filterAll: '전체', filterStale: '코드 변경됨', filterDraft: '미이해 부채', filterGuard: 'Guardrail',
-      verifyBtn: '이해 완료 (V)', verifiedBtn: '이해 완료됨 (V)', expandDocs: '전체 문서', backToGraph: '이전으로 (Esc)',
-      tabs: { explain: '상세 설명', study: '2분 브리핑 (S)' },
-      hints: '노드/연결선 클릭: 상세 설명 · 브라우저 ←/→ 뒤로가기 · ⌘K · 1/2/3 뷰 · J/K · V 상환 · Space 문서',
-      deskTitle: '오늘 갚을 이해 부채', deskSub: '전체 노드를 다 보지 말고, 코드가 바뀐 노트와 미이해 핵심 흐름부터 2분씩 갚아나갑니다.',
-      bucketUrgent: '코드 변경됨 (Stale) & 주의사항', bucketStudy: '우선 상환 추천 (미이해 TOP 5)',
-      bucketHygiene: '아틀라스 무결성 요약',
-      repayPlaceholder: '내 말로 1줄 정리하면 이해 완료로 원이 채워집니다...', repayBtn: '상환',
-      legSolid: '이해 완료', legHollow: '미이해 부채', legStale: '코드 변경됨',
+      filterAll: '전체', filterStale: '코드 변경됨',
+      expandDocs: '전체 문서', backToGraph: '이전으로 (Esc)',
+      hints: '노드/연결선 클릭: 설명 & 연결 계약 · 브라우저 ←/→ 뒤로가기 · ⌘K · 1/2/3 뷰 · J/K · Space 문서',
+      briefTitle: '핵심 브리핑',
       connSection: '연결 관계 상세 (Connection Contracts)',
       noConn: '아직 연결된 다른 노드가 없습니다.',
       edgeViewTitle: '연결 관계 계약 (Connection Contract)',
@@ -629,27 +621,18 @@ export function renderAtlasHtml(dataset) {
       onboardingBody: 'AI 코딩 도구 채팅창에 아래 문장을 붙여넣거나 터미널에서 vibedebt bootstrap을 실행하면 2초 만에 1차 그래프가 생성됩니다.',
       onboardingPrompt: '이 레포의 핵심 실행 흐름과 모듈, DB 스키마를 vibedebt 아틀라스에 정리해줘',
       copyBtn: '복사', copiedBtn: '복사됨',
-      studyRunBtn: '로컬 AI 브리핑 실행', studyCopyBtn: '브리핑 프롬프트 복사', studyAsking: '코드를 읽고 2분 브리핑 작성 중...',
-      studyQPlaceholder: '추가로 궁금한 점 (선택 사항)...',
-      guardSection: '수정 시 주의사항 (Guardrails — 다음 AI 세션 자동 주입)',
-      addGuardBtn: '+ 주의 추가',
     },
     en: {
-      desk: 'Debt Triage (Desk)', views: 'Workspace', allObjects: 'Ontology Graph', matrix: 'Coverage Matrix',
-      flows: 'Execution Flows', types: 'Object Groups', debtLeft: 'Unverified Debt',
+      views: 'Workspace', allObjects: 'Ontology Graph', matrix: 'Structure Matrix',
+      flows: 'Execution Flows', types: 'Object Groups', atlasSummary: 'Atlas Overview',
       searchPlaceholder: 'Search flows, files, keywords...',
-      staleBanner: '{n} mapped notes are stale against current code changes.', reviewNow: 'Open Desk',
-      edgesFaint: 'Edges: Subtle web', edgesSelected: 'Edges: On select', isolate: 'Isolate 1-hop (E)', fit: 'Fit (F)',
+      staleBanner: '{n} mapped notes are stale against current code changes.', reviewNow: 'Filter stale',
+      edgesFaint: 'Edges: Show all', edgesSelected: 'Edges: On select', isolate: 'Isolate 1-hop (E)', fit: 'Fit (F)',
       resetPos: 'Reset Layout', playTrace: 'Play Trace (T)', stopTrace: 'Stop (T)',
-      filterAll: 'All', filterStale: 'Stale', filterDraft: 'Unverified', filterGuard: 'Guardrails',
-      verifyBtn: 'Mark Understood (V)', verifiedBtn: 'Understood (V)', expandDocs: 'Full Docs', backToGraph: 'Back (Esc)',
-      tabs: { explain: 'Explanation', study: '2-Min Brief (S)' },
-      hints: 'Click nodes or edges for detailed contracts · Browser ←/→ History · ⌘K · 1/2/3 Views · J/K · V Clear · Space Docs',
-      deskTitle: 'Today’s Comprehension Debt', deskSub: 'Repay only stale notes and top unverified flows, 2 minutes at a time.',
-      bucketUrgent: 'Stale Notes & Active Guardrails', bucketStudy: 'Top Unverified Flows & Modules to Repay Next',
-      bucketHygiene: 'Atlas Integrity Summary',
-      repayPlaceholder: 'Summarize in 1 line to fill the node and clear debt...', repayBtn: 'Clear',
-      legSolid: 'Understood', legHollow: 'Unverified Debt', legStale: 'Stale',
+      filterAll: 'All', filterStale: 'Stale',
+      expandDocs: 'Full Docs', backToGraph: 'Back (Esc)',
+      hints: 'Click nodes or edges for explanation & contracts · Browser ←/→ History · ⌘K · 1/2/3 Views · J/K · Space Docs',
+      briefTitle: 'Quick Briefing',
       connSection: 'Connection Contracts (Incoming & Outgoing)',
       noConn: 'No linked nodes yet.',
       edgeViewTitle: 'Connection Contract',
@@ -658,10 +641,6 @@ export function renderAtlasHtml(dataset) {
       onboardingBody: 'Run vibedebt bootstrap for an instant 2-second skeleton, or ask your AI coding agent:',
       onboardingPrompt: 'Map this repository core execution flows, modules, and schemas into my vibedebt Atlas',
       copyBtn: 'Copy', copiedBtn: 'Copied',
-      studyRunBtn: 'Run Local AI Briefing', studyCopyBtn: 'Copy Study Prompt', studyAsking: 'Reading source files and generating 2-min briefing...',
-      studyQPlaceholder: 'Ask a specific follow-up question (optional)...',
-      guardSection: 'Guardrails (Auto-injected into next AI session)',
-      addGuardBtn: '+ Add Rule',
     },
   };
 
@@ -676,7 +655,7 @@ export function renderAtlasHtml(dataset) {
 
   const state = {
     lang: DATA.language === 'ko' ? 'ko' : 'en',
-    view: 'ontology', // ontology | flow | list | docs | desk | matrix
+    view: 'ontology', // ontology | flow | list | docs | matrix
     prevView: 'ontology',
     selectedId: null,
     selectedEdgeKey: null, // "source->target" when user clicks an edge directly!
@@ -685,12 +664,10 @@ export function renderAtlasHtml(dataset) {
     statusFilter: 'all',
     edgeMode: 'faint',
     isolateMode: false,
-    inspTab: 'explain',
-    guardFormOpen: false,
     railCollapsed: false,
     inspCollapsed: false,
     bannerDismissed: false,
-    listGroupBy: 'status',
+    listGroupBy: 'type',
     backStack: [],
     fwdStack: [],
     recentIds: [],
@@ -699,11 +676,6 @@ export function renderAtlasHtml(dataset) {
     cmdOpen: false,
     cmdIndex: 0,
     cmdItems: [],
-    studyAnswer: '',
-    studyError: '',
-    studyLoading: false,
-    studyProvider: DATA.tutorProvider || 'auto',
-    studyQuestion: '',
   };
 
   const cam = { x: 0, y: 0, scale: 0.9 };
@@ -1127,9 +1099,9 @@ export function renderAtlasHtml(dataset) {
         const rows = [];
         while (i < lines.length && lines[i].includes('|') && lines[i].trim()) { rows.push(splitRow(lines[i])); i += 1; }
         out.push(
-          '<table><thead><tr>' + headers.map((h) => '<th>' + formatInline(h) + '</th>').join('') + '</tr></thead><tbody>' +
+          '<div class="md-table-wrap"><table><thead><tr>' + headers.map((h) => '<th>' + formatInline(h) + '</th>').join('') + '</tr></thead><tbody>' +
           rows.map((r) => '<tr>' + headers.map((_, idx) => '<td>' + formatInline(r[idx] || '') + '</td>').join('') + '</tr>').join('') +
-          '</tbody></table>'
+          '</tbody></table></div>'
         );
         continue;
       }
@@ -1284,7 +1256,7 @@ export function renderAtlasHtml(dataset) {
 
     const stales = (DATA.nodes || []).filter((n) => n.stale);
     const banner = document.getElementById('staleBanner');
-    if (!state.bannerDismissed && stales.length > 0 && state.view !== 'desk') {
+    if (!state.bannerDismissed && stales.length > 0) {
       banner.classList.remove('hidden');
       document.getElementById('staleBannerText').textContent = t('staleBanner').replace('{n}', stales.length);
       document.getElementById('openDeskFromBanner').textContent = t('reviewNow');
@@ -1301,17 +1273,10 @@ export function renderAtlasHtml(dataset) {
   function renderLeftRail() {
     const allNodes = (DATA.nodes || []).filter((n) => n.type !== 'architecture');
     const staleCount = allNodes.filter((n) => n.stale).length;
-    const debtCount = allNodes.filter((n) => n.status !== 'verified').length;
-    const verifiedCount = allNodes.length - debtCount;
     const flows = allNodes.filter((n) => n.type === 'flow');
     const typeKeys = ['flow', 'module', 'schema', 'infra', 'pipeline', 'concept'];
 
     const html = [
-      '<div><button class="rail-item ' + (state.view === 'desk' ? 'active' : '') + '" data-rv="desk">' +
-        '<span class="rail-item-l">' + ic('desk', 'ic', 'var(--ink-2)') + '<span class="rail-title">' + esc(t('desk')) + '</span></span>' +
-        (staleCount ? '<span class="rail-badge-stale">' + staleCount + '</span>' : '<span class="rail-meta">' + debtCount + '</span>') +
-      '</button></div>',
-
       '<div><div class="rail-label"><span>' + esc(t('views')) + '</span></div>' +
         '<button class="rail-item ' + (state.view === 'ontology' ? 'active' : '') + '" data-rv="ontology">' +
           '<span class="rail-item-l">' + ic('graph', 'ic', 'var(--ink-3)') + '<span class="rail-title">' + esc(t('allObjects')) + '</span></span>' +
@@ -1325,7 +1290,7 @@ export function renderAtlasHtml(dataset) {
 
       flows.length ? ('<div><div class="rail-label"><span>' + esc(t('flows')) + '</span><span class="rail-meta">' + flows.length + '</span></div>' +
         flows.map((f) => '<button class="rail-item ' + (state.view === 'flow' && state.activeFlowId === f.id ? 'active' : '') + '" data-rf="' + esc(f.id) + '">' +
-          '<span class="rail-item-l">' + htmlStatusGlyph(f) + '<span class="rail-title">' + esc(f.title.replace(/^Flow:\s*/i, '')) + '</span></span></button>').join('') +
+          '<span class="rail-item-l"><span class="legend-dot" style="background:' + (f.stale ? 'var(--stale)' : typeColor('flow')) + '"></span><span class="rail-title">' + esc(f.title.replace(/^Flow:\s*/i, '')) + '</span></span></button>').join('') +
       '</div>') : '',
 
       '<div><div class="rail-label"><span>' + esc(t('types')) + '</span></div>' +
@@ -1355,19 +1320,16 @@ export function renderAtlasHtml(dataset) {
       renderAll(true);
     }));
 
-    const pct = allNodes.length ? Math.round((verifiedCount / allNodes.length) * 100) : 0;
     document.getElementById('railFooter').innerHTML =
-      '<div class="debt-row"><span style="color:var(--ink-3)">' + esc(t('debtLeft')) + '</span>' +
-      '<span class="debt-num">' + debtCount + ' <span style="color:var(--ink-3);font-weight:400">/ ' + allNodes.length + '</span></span></div>' +
-      '<div class="prog-track"><div class="prog-fill" style="width:' + pct + '%"></div></div>';
+      '<div class="debt-row"><span style="color:var(--ink-3)">' + esc(t('atlasSummary')) + '</span>' +
+      '<span class="rail-meta">' + allNodes.length + ' nodes · ' + edgeList.length + ' edges' + (staleCount ? ' · ' + staleCount + ' stale' : '') + '</span></div>';
   }
 
   function renderStatusbar() {
     document.getElementById('statusHints').textContent = t('hints');
     const allNodes = (DATA.nodes || []).filter((n) => n.type !== 'architecture');
-    const debt = allNodes.filter((n) => n.status !== 'verified').length;
     document.getElementById('statusStats').textContent =
-      'Debt ' + debt + '/' + allNodes.length + ' · Edges ' + edgeList.length + ' · Zoom ' + Math.round(cam.scale * 100) + '%';
+      'Nodes ' + allNodes.length + ' · Edges ' + edgeList.length + ' · Zoom ' + Math.round(cam.scale * 100) + '%';
   }
 
   /* =====================================================================
@@ -1394,9 +1356,9 @@ export function renderAtlasHtml(dataset) {
     if (state.view === 'ontology') renderObsidianGraph(stage, refit);
     else if (state.view === 'flow') renderObsidianFlow(stage, refit);
     else if (state.view === 'list') renderLinearList(stage);
-    else if (state.view === 'desk') renderDeskView(stage);
     else if (state.view === 'matrix') renderCoverageMatrix(stage);
     else if (state.view === 'docs') renderDocsReader(stage);
+    else renderObsidianGraph(stage, refit);
   }
 
   function rectEdgeLine(ax, ay, boxA, bx, by, boxB) {
@@ -1453,7 +1415,7 @@ export function renderAtlasHtml(dataset) {
     };
     const strokeMap = {
       flow: 'rgba(165, 180, 252, 0.44)',
-      module: n.status === 'verified' ? 'rgba(228, 228, 231, 0.28)' : 'rgba(255, 255, 255, 0.16)',
+      module: 'rgba(255, 255, 255, 0.17)',
       schema: 'rgba(103, 232, 249, 0.36)',
       pipeline: 'rgba(110, 231, 183, 0.36)',
       infra: 'rgba(252, 211, 77, 0.34)',
@@ -1463,7 +1425,7 @@ export function renderAtlasHtml(dataset) {
     return {
       col,
       fill: fillMap[n.type] || '#111217',
-      stroke: n.stale ? 'var(--stale)' : (strokeMap[n.type] || 'rgba(255,255,255,0.16)'),
+      stroke: n.stale ? 'var(--stale)' : (strokeMap[n.type] || 'rgba(255,255,255,0.17)'),
       dash: n.stale ? '4 2.4' : isDashed ? '3 2.2' : '',
     };
   }
@@ -1471,16 +1433,13 @@ export function renderAtlasHtml(dataset) {
   function renderPillNodeInner(n, box) {
     const { col, fill, stroke, dash } = pillNodeStyle(n);
     const hw = box.w / 2, hh = box.h / 2;
-    const isVer = n.status === 'verified';
     const dotX = -hw + 14.5;
     const textX = -hw + 25.5;
     const glyphX = hw - 13.5;
 
     const statusMark = n.stale
-      ? '<circle cx="' + dotX.toFixed(1) + '" cy="0" r="4.3" fill="#09090b" stroke="var(--stale)" stroke-width="1.5" stroke-dasharray="2.1 1.6" />'
-      : isVer
-        ? '<circle cx="' + dotX.toFixed(1) + '" cy="0" r="4.2" fill="' + col + '" />'
-        : '<circle cx="' + dotX.toFixed(1) + '" cy="0" r="4.2" fill="#09090b" stroke="' + col + '" stroke-width="1.65" />';
+      ? '<circle cx="' + dotX.toFixed(1) + '" cy="0" r="4.2" fill="#09090b" stroke="var(--stale)" stroke-width="1.5" stroke-dasharray="2.1 1.6" />'
+      : '<circle cx="' + dotX.toFixed(1) + '" cy="0" r="3.6" fill="' + col + '" opacity="0.9" />';
 
     const labelSvg = box.lines.length === 1
       ? '<text class="obs-lbl" x="' + textX.toFixed(1) + '" y="4">' + esc(box.lines[0]) + '</text>'
@@ -1488,9 +1447,6 @@ export function renderAtlasHtml(dataset) {
         '<text class="obs-lbl" x="' + textX.toFixed(1) + '" y="12.5">' + esc(box.lines[1]) + '</text>';
 
     return (
-      (!n.stale && (n.guardrails || []).length
-        ? '<rect class="obs-ring-guard" x="' + (-hw - 2.5).toFixed(1) + '" y="' + (-hh - 2.5).toFixed(1) + '" width="' + (box.w + 5) + '" height="' + (box.h + 5) + '" rx="' + (box.rx + 2) + '" />'
-        : '') +
       '<rect class="obs-ring-sel" x="' + (-hw - 3.5).toFixed(1) + '" y="' + (-hh - 3.5).toFixed(1) + '" width="' + (box.w + 7) + '" height="' + (box.h + 7) + '" rx="' + (box.rx + 3) + '" />' +
       '<rect class="obs-core" x="' + (-hw).toFixed(1) + '" y="' + (-hh).toFixed(1) + '" width="' + box.w + '" height="' + box.h + '" rx="' + box.rx + '" fill="' + fill + '" stroke="' + stroke + '" stroke-width="' + (n.stale ? 1.45 : 1.15) + '"' + (dash ? ' stroke-dasharray="' + dash + '"' : '') + ' />' +
       statusMark +
@@ -1504,6 +1460,7 @@ export function renderAtlasHtml(dataset) {
     const visNodes = visibleGraphNodes();
     const visIds = new Set(visNodes.map((n) => n.id));
     const visEdges = edgeList.filter((e) => visIds.has(e.source) && visIds.has(e.target));
+    const staleTotal = (DATA.nodes || []).filter((n) => n.type !== 'architecture' && n.stale).length;
 
     const selId = visIds.has(state.selectedId) ? state.selectedId : null;
     const selEdge = state.selectedEdgeKey ? visEdges.find((e) => e.key === state.selectedEdgeKey) : null;
@@ -1526,9 +1483,7 @@ export function renderAtlasHtml(dataset) {
       '<div class="subbar">' +
         '<div class="subbar-g">' +
           '<button class="chip ' + (state.statusFilter === 'all' ? 'active' : '') + '" data-sf="all">' + esc(t('filterAll')) + ' (' + visNodes.length + ')</button>' +
-          '<button class="chip ' + (state.statusFilter === 'draft' ? 'active' : '') + '" data-sf="draft">' + esc(t('filterDraft')) + '</button>' +
-          '<button class="chip stale-chip ' + (state.statusFilter === 'stale' ? 'active' : '') + '" data-sf="stale">' + esc(t('filterStale')) + '</button>' +
-          '<button class="chip ' + (state.statusFilter === 'guardrail' ? 'active' : '') + '" data-sf="guardrail">' + esc(t('filterGuard')) + '</button>' +
+          (staleTotal > 0 ? '<button class="chip stale-chip ' + (state.statusFilter === 'stale' ? 'active' : '') + '" data-sf="stale">' + esc(t('filterStale')) + ' (' + staleTotal + ')</button>' : '') +
         '</div>' +
         '<div class="subbar-g">' +
           '<button class="chip ' + (state.edgeMode === 'selected' ? 'active' : '') + '" id="edgeModeBtn">' + esc(state.edgeMode === 'faint' ? t('edgesFaint') : t('edgesSelected')) + '</button>' +
@@ -1537,9 +1492,11 @@ export function renderAtlasHtml(dataset) {
       '</div>' +
       '<div class="canvas-wrap" id="canvasWrap">' +
         '<div class="canvas-legend">' +
-          '<span class="leg-item"><span class="leg-solid"></span>' + esc(t('legSolid')) + '</span>' +
-          '<span class="leg-item"><span class="leg-hollow"></span>' + esc(t('legHollow')) + '</span>' +
-          '<span class="leg-item"><span class="leg-stale"></span>' + esc(t('legStale')) + '</span>' +
+          '<span class="leg-item"><span class="legend-dot" style="background:' + typeColor('flow') + '"></span>' + esc(typeLabel('flow')) + '</span>' +
+          '<span class="leg-item"><span class="legend-dot" style="background:' + typeColor('module') + '"></span>' + esc(typeLabel('module')) + '</span>' +
+          '<span class="leg-item"><span class="legend-dot" style="background:' + typeColor('schema') + '"></span>' + esc(typeLabel('schema')) + '</span>' +
+          '<span class="leg-item"><span class="legend-dot" style="background:' + typeColor('pipeline') + '"></span>' + esc(typeLabel('pipeline')) + '</span>' +
+          (staleTotal > 0 ? '<span class="leg-item"><span class="leg-stale"></span>' + esc(t('filterStale')) + '</span>' : '') +
         '</div>' +
         '<svg class="onto-svg" id="ontoSvg">' +
           '<defs>' +
@@ -1684,7 +1641,7 @@ export function renderAtlasHtml(dataset) {
     stage.innerHTML =
       '<div class="subbar">' +
         '<div class="subbar-g">' +
-          flows.map((f) => '<button class="chip ' + (flowNode && f.id === flowNode.id ? 'active' : '') + '" data-pf="' + esc(f.id) + '">' + htmlStatusGlyph(f) + '<span>' + esc(f.title.replace(/^Flow:\s*/i, '')) + '</span></button>').join('') +
+          flows.map((f) => '<button class="chip ' + (flowNode && f.id === flowNode.id ? 'active' : '') + '" data-pf="' + esc(f.id) + '">' + nodeDotHtml(f) + '<span>' + esc(f.title.replace(/^Flow:\s*/i, '')) + '</span></button>').join('') +
         '</div>' +
         '<div class="subbar-g"><button class="chip active" id="traceBtn">' + ic('play', 'ic-sm') + '<span>' + esc(t('playTrace')) + '</span></button></div>' +
       '</div>' +
@@ -1779,24 +1736,26 @@ export function renderAtlasHtml(dataset) {
     state.traceTimer = setInterval(() => apply((state.traceStepIdx + 1) % steps.length), 2000);
   }
 
-  /* --- LINEAR LIST, DESK, MATRIX, FULL DOCS --- */
+  /* --- LINEAR LIST, MATRIX, FULL DOCS (READ-ONLY) --- */
+  function nodeDotHtml(n) {
+    return n.stale
+      ? '<span class="leg-stale" title="stale"></span>'
+      : '<span class="legend-dot" style="background:' + typeColor(n.type) + '"></span>';
+  }
+
   function renderLinearList(stage) {
     const list = (DATA.nodes || []).filter((n) => n.type !== 'architecture' && state.enabledTypes.has(n.type));
-    const groups = state.listGroupBy === 'status'
-      ? [
-          { label: 'Stale', items: list.filter((n) => n.stale) },
-          { label: 'Unverified Debt', items: list.filter((n) => !n.stale && n.status !== 'verified') },
-          { label: 'Understood', items: list.filter((n) => !n.stale && n.status === 'verified') },
-        ]
+    const groups = state.listGroupBy === 'layer'
+      ? LANES.map((lane) => ({ label: lane[state.lang], items: list.filter((n) => n._layer === lane.id) }))
       : ['flow', 'module', 'schema', 'infra', 'pipeline', 'concept'].map((tp) => ({ label: typeLabel(tp), items: list.filter((n) => n.type === tp) }));
 
     stage.innerHTML =
       '<div class="subbar">' +
         '<div class="subbar-g">' +
-          '<button class="chip ' + (state.listGroupBy === 'status' ? 'active' : '') + '" data-lg="status">Status</button>' +
           '<button class="chip ' + (state.listGroupBy === 'type' ? 'active' : '') + '" data-lg="type">Type</button>' +
+          '<button class="chip ' + (state.listGroupBy === 'layer' ? 'active' : '') + '" data-lg="layer">Layer</button>' +
         '</div>' +
-        '<div class="subbar-g" style="color:var(--ink-3);font-size:12px">J/K · V · Space</div>' +
+        '<div class="subbar-g" style="color:var(--ink-3);font-size:12px">J/K · Space</div>' +
       '</div>' +
       '<div class="list-view">' +
         groups.filter((g) => g.items.length).map((g) =>
@@ -1804,10 +1763,10 @@ export function renderAtlasHtml(dataset) {
           '<div class="list-rows">' +
             g.items.map((n) =>
               '<div class="list-row ' + (n.id === state.selectedId ? 'selected' : '') + '" data-ln="' + esc(n.id) + '">' +
-                '<span>' + htmlStatusGlyph(n) + '</span>' +
+                '<span>' + nodeDotHtml(n) + '</span>' +
                 '<span class="row-type">' + esc(typeCode(n.type)) + '</span>' +
                 '<span class="row-title">' + esc(n.title) + '</span>' +
-                '<span>' + ((n.guardrails || []).length ? '<span class="pill guard">rule ' + n.guardrails.length + '</span>' : (n.generatedBy === 'bootstrap' ? '<span class="pill">auto</span>' : '')) + '</span>' +
+                '<span>' + (n.stale ? '<span class="pill stale">stale</span>' : (n.generatedBy === 'bootstrap' ? '<span class="pill">auto</span>' : '')) + '</span>' +
                 '<span class="row-mono">' + (n.sourceFiles || []).length + ' files</span>' +
                 '<span class="row-mono" style="text-align:right">' + (n._inEdges || []).length + '→' + (n._outEdges || []).length + '</span>' +
               '</div>'
@@ -1826,68 +1785,22 @@ export function renderAtlasHtml(dataset) {
     });
   }
 
-  function renderDeskView(stage) {
-    const allNodes = (DATA.nodes || []).filter((n) => n.type !== 'architecture');
-    const stales = allNodes.filter((n) => n.stale);
-    const typeWt = { flow: 4, module: 3, schema: 3, infra: 2, pipeline: 2, concept: 1 };
-    const drafts = allNodes.filter((n) => n.status !== 'verified').sort((a, b) => (typeWt[b.type] || 0) - (typeWt[a.type] || 0) || (b._degree || 0) - (a._degree || 0)).slice(0, 5);
-    const unresolved = DATA.unresolvedLinks || [];
-    const bootCount = allNodes.filter((n) => n.generatedBy === 'bootstrap').length;
-
-    stage.innerHTML =
-      '<div class="page-wrap">' +
-        '<h1 class="page-h1">' + esc(t('deskTitle')) + '</h1>' +
-        '<p class="page-sub">' + esc(t('deskSub')) + '</p>' +
-        '<div class="card-block">' +
-          '<div class="card-block-hdr"><span style="display:inline-flex;align-items:center;gap:7px;color:#f1a7a3">' + ic('alert', 'ic', 'var(--stale)') + esc(t('bucketUrgent')) + '</span><span style="font-family:var(--font-mono)">' + stales.length + '</span></div>' +
-          (stales.length ? stales.map((n) =>
-            '<div class="card-row"><div><div style="font-weight:500;display:flex;align-items:center;gap:7px">' + htmlStatusGlyph(n) + esc(n.title) + '</div>' +
-            '<div style="font-size:12px;color:var(--ink-3);font-family:var(--font-mono);margin-top:2px">' + esc((n.changedFiles || n.sourceFiles || []).join(' · ')) + '</div></div>' +
-            '<button class="tb-btn" data-dj="' + esc(n.id) + '">Open</button></div>'
-          ).join('') : '<div class="card-row"><span style="color:var(--ink-3)">0 stale notes</span></div>') +
-        '</div>' +
-        '<div class="card-block">' +
-          '<div class="card-block-hdr"><span style="display:inline-flex;align-items:center;gap:7px">' + ic('flow', 'ic', 'var(--ink-2)') + esc(t('bucketStudy')) + '</span><span style="font-family:var(--font-mono)">' + drafts.length + '</span></div>' +
-          (drafts.length ? drafts.map((n) =>
-            '<div class="card-row"><div><div style="font-weight:500">' + esc(n.title) + '</div><div style="font-size:12px;color:var(--ink-3);margin-top:2px">' + esc(n.summary) + '</div></div>' +
-            '<button class="btn-verify" data-ds="' + esc(n.id) + '">Study</button></div>'
-          ).join('') : '<div class="card-row"><span style="color:var(--ink-3)">All notes understood</span></div>') +
-        '</div>' +
-        '<div class="card-block">' +
-          '<div class="card-block-hdr"><span>' + esc(t('bucketHygiene')) + '</span><span style="font-family:var(--font-mono)">' + (unresolved.length ? unresolved.length + ' WARN' : 'OK') + '</span></div>' +
-          '<div class="card-row"><span style="font-size:12.5px;color:var(--ink-2)">Unresolved [[Wikilinks]]: ' + unresolved.length + ' · Bootstrap drafts: ' + bootCount + ' · Guardrails: ' + (DATA.stats?.guardrails || 0) + '</span></div>' +
-        '</div>' +
-      '</div>';
-
-    stage.querySelectorAll('[data-dj]').forEach((b) => b.addEventListener('click', () => {
-      const id = b.getAttribute('data-dj');
-      selectNode(id, true);
-      const n = nodeById.get(id);
-      if (n?.type === 'flow') { state.activeFlowId = id; switchView('flow'); } else switchView('ontology');
-    }));
-    stage.querySelectorAll('[data-ds]').forEach((b) => b.addEventListener('click', () => {
-      state.inspTab = 'study'; state.inspCollapsed = false;
-      selectNode(b.getAttribute('data-ds'), true);
-      switchView('ontology');
-    }));
-  }
-
   function renderCoverageMatrix(stage) {
     const types = ['flow', 'module', 'schema', 'infra', 'pipeline', 'concept'];
     const allNodes = (DATA.nodes || []).filter((n) => n.type !== 'architecture');
     stage.innerHTML =
       '<div class="page-wrap"><h1 class="page-h1">' + esc(t('matrix')) + '</h1>' +
-      '<table class="matrix-table"><thead><tr><th style="text-align:left">Layer</th>' + types.map((tp) => '<th>' + esc(typeLabel(tp)) + '</th>').join('') + '<th>Total</th></tr></thead><tbody>' +
+      '<div class="md-table-wrap"><table class="matrix-table"><thead><tr><th style="text-align:left">Layer</th>' + types.map((tp) => '<th>' + esc(typeLabel(tp)) + '</th>').join('') + '<th>Total</th></tr></thead><tbody>' +
       LANES.map((lane) => {
         const row = allNodes.filter((n) => n._layer === lane.id);
+        if (!row.length) return '';
         return '<tr><td style="text-align:left;font-weight:500;color:var(--ink-2)">' + esc(lane[state.lang]) + '</td>' +
           types.map((tp) => {
             const cell = row.filter((n) => n.type === tp);
-            const d = cell.filter((n) => n.status !== 'verified').length;
-            return '<td>' + (cell.length ? '<button class="mx-btn" data-mxt="' + tp + '"><strong>' + cell.length + '</strong>' + (d ? ' <span style="color:var(--ink-3)">(' + d + ')</span>' : '') + '</button>' : '<span style="color:var(--ink-4)">—</span>') + '</td>';
+            return '<td>' + (cell.length ? '<button class="mx-btn" data-mxt="' + tp + '"><strong>' + cell.length + '</strong></button>' : '<span style="color:var(--ink-4)">—</span>') + '</td>';
           }).join('') +
           '<td style="font-family:var(--font-mono);color:var(--ink-2)">' + row.length + '</td></tr>';
-      }).join('') + '</tbody></table></div>';
+      }).join('') + '</tbody></table></div></div>';
     stage.querySelectorAll('[data-mxt]').forEach((b) => b.addEventListener('click', () => {
       state.enabledTypes = new Set([b.getAttribute('data-mxt')]);
       switchView('ontology');
@@ -1897,47 +1810,36 @@ export function renderAtlasHtml(dataset) {
   function renderDocsReader(stage) {
     const n = nodeById.get(state.selectedId) || archNode || (DATA.nodes || [])[0];
     if (!n) { stage.innerHTML = ''; return; }
+    const filesHtml = (n.sourceFiles || []).length
+      ? '<div style="display:flex;flex-wrap:wrap;gap:5px;margin-bottom:16px">' + n.sourceFiles.map((f) => '<a class="code-ref" href="' + editorHref(f) + '">' + esc(f) + '</a>').join('') + '</div>'
+      : '';
     stage.innerHTML =
       '<div class="page-wrap">' +
         '<div style="display:flex;align-items:center;justify-content:space-between;padding-bottom:12px;margin-bottom:18px;border-bottom:1px solid var(--border)">' +
           '<button class="tb-btn" id="docsBack">' + ic('arrowL', 'ic-sm') + esc(t('backToGraph')) + '</button>' +
-          '<button class="btn-verify ' + (n.status === 'verified' ? 'done' : '') + '" id="docsVerify">' + ic('check', 'ic-sm') + esc(n.status === 'verified' ? t('verifiedBtn') : t('verifyBtn')) + '</button>' +
+          '<span style="font-family:var(--font-mono);font-size:12px;color:var(--ink-3)">' + esc(typeCode(n.type)) + ' · ' + esc(n.relPath || '') + '</span>' +
         '</div>' +
-        '<div style="font-family:var(--font-mono);font-size:12px;color:var(--ink-3);margin-bottom:4px">' + esc(typeCode(n.type)) + ' · ' + esc(n.relPath || '') + '</div>' +
-        '<h1 class="page-h1" style="font-size:22px;margin-bottom:16px">' + esc(n.title) + '</h1>' +
+        '<h1 class="page-h1" style="font-size:22px;margin-bottom:12px">' + esc(n.title) + '</h1>' +
+        filesHtml +
         (n.type === 'schema' ? renderSchemaErdSvg(n) : '') +
         (n.type === 'pipeline' ? renderPipelineTrackHtml(n) : '') +
         '<div class="md-doc">' + renderMarkdown(n.autoMarkdown) + '</div>' +
-        (n.humanMarkdown ? '<div style="margin-top:20px;padding-top:16px;border-top:1px solid var(--border)"><div class="md-doc">' + renderMarkdown(n.humanMarkdown) + '</div></div>' : '') +
       '</div>';
 
     document.getElementById('docsBack')?.addEventListener('click', () => state.backStack.length ? goBack() : switchView('ontology'));
-    document.getElementById('docsVerify')?.addEventListener('click', () => handleVerifyAction(n));
     stage.querySelectorAll('[data-jn]').forEach((b) => b.addEventListener('click', () => selectNode(b.getAttribute('data-jn'), true)));
     bindErdInteractions(stage);
   }
 
   /* =====================================================================
-     7. WIDE 50:50 READING & CONNECTION-CONTRACT PANE
+     7. WIDE 50:50 READ-ONLY BRIEFING & EXPLANATION PANE
      ===================================================================== */
-  function buildClientStudyPrompt(node, questionText) {
-    const files = (node.sourceFiles || []).map((f) => '- ' + f).join('\n') || '- (concept)';
-    const q = String(questionText || '').trim();
-    if (state.lang === 'ko') {
-      return '[vibedebt 2분 브리핑] "' + node.title + '" (' + node.slug + ')\n앵커 파일:\n' + files + '\n\n' +
-        (q ? '질문: ' + q : '1. 언제 호출되는지\n2. 왜 이렇게 설계했는지\n3. 핵심 코드 경로(file:line)\n4. 장애/슬롭 함정\n퀴즈 없이 실제 코드 근거로 설명해 주세요.');
-    }
-    return '[vibedebt 2-Min Briefing] "' + node.title + '" (' + node.slug + ')\nAnchored files:\n' + files + '\n\n' +
-      (q ? 'Question: ' + q : '1. Trigger & entry point\n2. Why this design exists\n3. Key code path (file:line)\n4. Failure modes & hidden assumptions\nNo quizzes, grounded in live code.');
-  }
-
   function renderEdgeInspector(edge) {
     const insp = document.getElementById('inspector');
     const src = nodeById.get(edge.source);
     const tgt = nodeById.get(edge.target);
     if (!src || !tgt) return;
 
-    // Also inspect reverse/source node contracts for richer context
     const detail = edge.contract || t('edgeNoDetail');
     insp.innerHTML =
       '<div class="insp-hdr">' +
@@ -1950,15 +1852,15 @@ export function renderAtlasHtml(dataset) {
         '</h2>' +
       '</div>' +
       '<div class="insp-body">' +
-        '<div><div class="sec-title">연결 설명 & 전달 계약</div><div class="debt-box" style="color:var(--ink)">' + esc(detail) + '</div></div>' +
-        (edge.anchor ? '<div><div class="sec-title">호출 코드 위치</div><a class="code-ref" href="' + editorHref(edge.anchor.split(':')[0], edge.anchor.split(':')[1]) + '">' + esc(edge.anchor) + '</a></div>' : '') +
-        (edge.failure ? '<div><div class="sec-title">실패 시 전파</div><div class="conn-fail" style="font-size:12.5px">' + esc(edge.failure) + '</div></div>' : '') +
+        '<div><div class="sec-title">' + esc(state.lang === 'ko' ? '연결 설명 & 전달 계약' : 'Contract & Purpose') + '</div><div class="debt-box" style="color:var(--ink)">' + esc(detail) + '</div></div>' +
+        (edge.anchor ? '<div><div class="sec-title">' + esc(state.lang === 'ko' ? '호출 코드 위치' : 'Code Anchor') + '</div><a class="code-ref" href="' + editorHref(edge.anchor.split(':')[0], edge.anchor.split(':')[1]) + '">' + esc(edge.anchor) + '</a></div>' : '') +
+        (edge.failure ? '<div><div class="sec-title">' + esc(state.lang === 'ko' ? '실패 시 전파' : 'Failure Mode') + '</div><div class="conn-fail" style="font-size:12.5px">' + esc(edge.failure) + '</div></div>' : '') +
         '<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">' +
           '<div class="conn-card"><div class="sec-title" style="margin-bottom:4px">CALLER (SOURCE)</div>' +
-            '<button class="conn-target" data-jn="' + esc(src.id) + '">' + htmlStatusGlyph(src) + esc(src.title) + '</button>' +
+            '<button class="conn-target" data-jn="' + esc(src.id) + '">' + nodeDotHtml(src) + esc(src.title) + '</button>' +
             '<div class="conn-desc">' + esc(src.summary) + '</div></div>' +
           '<div class="conn-card"><div class="sec-title" style="margin-bottom:4px">TARGET (CALLEE)</div>' +
-            '<button class="conn-target" data-jn="' + esc(tgt.id) + '">' + htmlStatusGlyph(tgt) + esc(tgt.title) + '</button>' +
+            '<button class="conn-target" data-jn="' + esc(tgt.id) + '">' + nodeDotHtml(tgt) + esc(tgt.title) + '</button>' +
             '<div class="conn-desc">' + esc(tgt.summary) + '</div></div>' +
         '</div>' +
       '</div>';
@@ -1980,7 +1882,6 @@ export function renderAtlasHtml(dataset) {
       return;
     }
 
-    const T = I18N[state.lang].tabs;
     const inEdges = n._inEdges || [];
     const outEdges = n._outEdges || [];
 
@@ -1990,7 +1891,7 @@ export function renderAtlasHtml(dataset) {
         if (!m) return '';
         return '<div class="conn-card">' +
           '<div class="conn-head">' +
-            '<button class="conn-target" data-jn="' + esc(m.id) + '">' + htmlStatusGlyph(m) + '<span>' + esc(m.title) + '</span></button>' +
+            '<button class="conn-target" data-jn="' + esc(m.id) + '">' + nodeDotHtml(m) + '<span>' + esc(m.title) + '</span></button>' +
             '<span class="conn-dir in">← IN</span>' +
           '</div>' +
           '<div class="conn-desc">' + esc(e.contract || m.summary) + '</div>' +
@@ -2002,7 +1903,7 @@ export function renderAtlasHtml(dataset) {
         if (!m) return '';
         return '<div class="conn-card">' +
           '<div class="conn-head">' +
-            '<button class="conn-target" data-jn="' + esc(m.id) + '">' + htmlStatusGlyph(m) + '<span>' + esc(m.title) + '</span></button>' +
+            '<button class="conn-target" data-jn="' + esc(m.id) + '">' + nodeDotHtml(m) + '<span>' + esc(m.title) + '</span></button>' +
             '<span class="conn-dir out">→ OUT</span>' +
           '</div>' +
           '<div class="conn-desc">' + esc(e.contract || m.summary) + '</div>' +
@@ -2011,172 +1912,55 @@ export function renderAtlasHtml(dataset) {
       }),
     ].filter(Boolean).join('');
 
-    let bodyHtml = '';
-    if (state.inspTab === 'explain') {
-      const filesHtml = (n.sourceFiles || []).length
-        ? '<div style="display:flex;flex-wrap:wrap;gap:5px">' + n.sourceFiles.map((f) => '<a class="code-ref" href="' + editorHref(f) + '">' + esc(f) + '</a>').join('') + '</div>'
-        : '';
+    const filesHtml = (n.sourceFiles || []).length
+      ? '<div style="display:flex;flex-wrap:wrap;gap:5px">' + n.sourceFiles.map((f) => '<a class="code-ref" href="' + editorHref(f) + '">' + esc(f) + '</a>').join('') + '</div>'
+      : '';
 
-      bodyHtml =
-        (filesHtml ? '<div><div class="sec-title">Source Files</div>' + filesHtml + '</div>' : '') +
-        (n.type === 'schema' ? renderSchemaErdSvg(n) : '') +
-        (n.type === 'pipeline' ? renderPipelineTrackHtml(n) : '') +
-        '<div class="md-doc">' + renderMarkdown(n.autoMarkdown) + '</div>' +
-        '<div><div class="sec-title"><span>' + esc(t('connSection')) + ' (' + (inEdges.length + outEdges.length) + ')</span></div>' +
-          (connCardsHtml ? '<div class="conn-list">' + connCardsHtml + '</div>' : '<div style="font-size:12px;color:var(--ink-3)">' + esc(t('noConn')) + '</div>') +
+    const briefBoxHtml =
+      '<div class="brief-box">' +
+        '<div class="sec-title" style="margin-bottom:2px"><span>' + esc(t('briefTitle')) + '</span>' +
+          '<span style="font-family:var(--font-mono);font-weight:400">' + inEdges.length + ' IN · ' + outEdges.length + ' OUT' + ((n.sourceFiles || []).length ? ' · ' + n.sourceFiles.length + ' files' : '') + '</span>' +
         '</div>' +
-        '<div><div class="sec-title"><span>' + esc(t('guardSection')) + '</span><button class="tb-btn" id="toggleGuardFormBtn" style="height:20px;font-size:11px;padding:0 6px">' + esc(t('addGuardBtn')) + '</button></div>' +
-          '<div style="display:flex;flex-direction:column;gap:6px">' +
-            (n.guardrails || []).map((g) => '<div class="guard-item">' + ic('shield', 'ic', 'var(--guard)') + '<span>' + esc(g) + '</span></div>').join('') +
-            (state.guardFormOpen ? '<div class="in-row"><input class="text-in" id="guardIn" placeholder="AI 세션에 자동 주입할 주의사항 한 줄..." /><button class="tb-btn" id="addGuardBtn">Save</button></div>' : '') +
-          '</div></div>' +
-        (n.humanMarkdown ? '<div style="padding-top:12px;border-top:1px solid var(--border)"><div class="md-doc">' + renderMarkdown(n.humanMarkdown) + '</div></div>' : '');
-    } else {
-      const tutors = DATA.availableTutors || [];
-      const promptPreview = buildClientStudyPrompt(n, state.studyQuestion);
-      bodyHtml =
-        '<div class="debt-box">' +
-          '<div style="display:flex;gap:6px;margin-bottom:8px;flex-wrap:wrap">' +
-            '<input class="text-in" id="studyQIn" value="' + esc(state.studyQuestion) + '" placeholder="' + esc(t('studyQPlaceholder')) + '" />' +
-          '</div>' +
-          '<div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">' +
-            (DATA.liveApi ? '<button class="btn-verify" id="runStudyBtn" ' + (state.studyLoading ? 'disabled' : '') + '>' + esc(state.studyLoading ? t('studyAsking') : t('studyRunBtn')) + '</button>' : '') +
-            '<button class="tb-btn" id="copyStudyBtn">' + esc(t('studyCopyBtn')) + '</button>' +
-            (tutors.length ? '<select id="tutorSel" class="tb-btn" style="background:var(--bg-input)"><option value="auto">auto</option>' + tutors.map((x) => '<option value="' + esc(x.id) + '" ' + (state.studyProvider === x.id ? 'selected' : '') + '>' + esc(x.label) + '</option>').join('') + '</select>' : '') +
-          '</div>' +
-        '</div>' +
-        (state.studyError ? '<div class="conn-fail">' + esc(state.studyError) + '</div>' : '') +
-        (state.studyAnswer ? '<div class="md-doc">' + renderMarkdown(state.studyAnswer) + '</div>' : '<pre style="margin:0;white-space:pre-wrap;font-family:var(--font-mono);font-size:12px;color:var(--ink-3);background:var(--code-bg);padding:10px 12px;border-radius:6px;border:1px solid var(--border)">' + esc(promptPreview) + '</pre>');
-    }
+        (n.summary ? '<div class="brief-summary">' + esc(n.summary) + '</div>' : '') +
+        filesHtml +
+      '</div>';
+
+    const bodyHtml =
+      briefBoxHtml +
+      (n.type === 'schema' ? renderSchemaErdSvg(n) : '') +
+      (n.type === 'pipeline' ? renderPipelineTrackHtml(n) : '') +
+      '<div class="md-doc">' + renderMarkdown(n.autoMarkdown) + '</div>' +
+      '<div><div class="sec-title"><span>' + esc(t('connSection')) + ' (' + (inEdges.length + outEdges.length) + ')</span></div>' +
+        (connCardsHtml ? '<div class="conn-list">' + connCardsHtml + '</div>' : '<div style="font-size:12px;color:var(--ink-3)">' + esc(t('noConn')) + '</div>') +
+      '</div>';
 
     insp.innerHTML =
       '<div class="insp-hdr">' +
         '<div class="insp-top">' +
           '<div style="display:flex;align-items:center;gap:6px">' +
-            '<span class="legend-dot" style="background:' + (n.status === 'verified' ? typeColor(n.type) : 'transparent') + ';border:1.6px solid ' + typeColor(n.type) + '"></span>' +
+            nodeDotHtml(n) +
             '<span style="font-family:var(--font-mono);font-size:12px;color:var(--ink-3)">' + esc(typeCode(n.type)) + ' · ' + esc(n._layer || '') + '</span>' +
             (n.stale ? '<span class="pill stale">stale</span>' : '') +
             (n.generatedBy === 'bootstrap' ? '<span class="pill">auto</span>' : '') +
           '</div>' +
-          '<button class="tb-btn" id="expDocs" style="height:24px">' + ic('expand', 'ic-sm') + esc(t('expandDocs')) + '</button>' +
+          '<div class="insp-actions">' +
+            (n.type === 'flow' ? '<button class="tb-btn" id="openFlowBtn" style="height:24px">' + ic('flow', 'ic-sm') + 'Flow</button>' : '') +
+            '<button class="tb-btn" id="expDocs" style="height:24px">' + ic('expand', 'ic-sm') + esc(t('expandDocs')) + '</button>' +
+          '</div>' +
         '</div>' +
         '<h2 class="insp-title">' + esc(n.title) + '</h2>' +
-        '<div class="insp-actions">' +
-          '<button class="btn-verify ' + (n.status === 'verified' ? 'done' : '') + '" id="inspVerify">' + ic('check', 'ic-sm') + esc(n.status === 'verified' ? t('verifiedBtn') : t('verifyBtn')) + '</button>' +
-          (n.type === 'flow' ? '<button class="tb-btn" id="openFlowBtn">' + ic('flow', 'ic-sm') + 'Flow</button>' : '') +
-        '</div>' +
       '</div>' +
-      '<div class="insp-tabs">' +
-        '<button class="insp-tab ' + (state.inspTab === 'explain' ? 'active' : '') + '" data-it="explain">' + esc(T.explain) + '</button>' +
-        '<button class="insp-tab ' + (state.inspTab === 'study' ? 'active' : '') + '" data-it="study">' + esc(T.study) + '</button>' +
-      '</div>' +
-      '<div class="insp-body">' + bodyHtml + '</div>' +
-      '<div class="repay-dock">' +
-        '<div class="repay-label"><span>' + esc(state.lang === 'ko' ? '내 말로 1줄 정리 → 부채 상환' : '1-line summary → clear debt') + '</span><span style="font-family:var(--font-mono)">' + esc(n.status) + '</span></div>' +
-        '<div class="in-row"><input class="text-in" id="repayIn" placeholder="' + esc(t('repayPlaceholder')) + '" /><button class="btn-verify" id="repayBtn">' + esc(t('repayBtn')) + '</button></div>' +
-      '</div>';
+      '<div class="insp-body">' + bodyHtml + '</div>';
 
-    document.getElementById('inspVerify')?.addEventListener('click', () => handleVerifyAction(n));
     document.getElementById('expDocs')?.addEventListener('click', openDocsView);
     document.getElementById('openFlowBtn')?.addEventListener('click', () => { state.activeFlowId = n.id; switchView('flow'); });
-    document.getElementById('toggleGuardFormBtn')?.addEventListener('click', () => { state.guardFormOpen = !state.guardFormOpen; renderInspector(); document.getElementById('guardIn')?.focus(); });
-    insp.querySelectorAll('[data-it]').forEach((b) => b.addEventListener('click', () => { state.inspTab = b.getAttribute('data-it'); renderInspector(); }));
     insp.querySelectorAll('[data-jn]').forEach((b) => b.addEventListener('click', () => selectNode(b.getAttribute('data-jn'), true)));
     bindErdInteractions(insp);
-
-    const commitRepay = () => handleTakeawayAction(n, document.getElementById('repayIn')?.value.trim() || '');
-    document.getElementById('repayBtn')?.addEventListener('click', commitRepay);
-    document.getElementById('repayIn')?.addEventListener('keydown', (e) => { if (e.key === 'Enter') commitRepay(); });
-
-    const commitGuard = () => handleGuardrailAction(n, document.getElementById('guardIn')?.value.trim() || '');
-    document.getElementById('addGuardBtn')?.addEventListener('click', commitGuard);
-    document.getElementById('guardIn')?.addEventListener('keydown', (e) => { if (e.key === 'Enter') commitGuard(); });
-
-    const qIn = document.getElementById('studyQIn');
-    if (qIn) qIn.addEventListener('input', (e) => { state.studyQuestion = e.target.value; });
-    const tSel = document.getElementById('tutorSel');
-    if (tSel) tSel.addEventListener('change', (e) => { state.studyProvider = e.target.value; });
-    document.getElementById('copyStudyBtn')?.addEventListener('click', async () => {
-      try { await navigator.clipboard.writeText(buildClientStudyPrompt(n, state.studyQuestion)); document.getElementById('copyStudyBtn').textContent = t('copiedBtn'); } catch {}
-    });
-    document.getElementById('runStudyBtn')?.addEventListener('click', () => handleStudyRun(n));
   }
 
   /* =====================================================================
-     8. LIVE SERVER ACTIONS (/api/verify, /api/takeaway, /api/guardrail, /api/study, SSE)
+     8. LIVE SERVER SSE AUTO-SYNC (READ-ONLY)
      ===================================================================== */
-  async function handleVerifyAction(node) {
-    if (!node) return;
-    const unverify = node.status === 'verified';
-    if (DATA.liveApi) {
-      try {
-        const res = await fetch('/api/verify', {
-          method: 'POST', headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ target: node.slug, unverify }),
-        });
-        const json = await res.json();
-        if (json.ok && json.dataset) { applyDataset(json.dataset); renderAll(false); return; }
-      } catch {}
-    }
-    node.status = unverify ? 'draft' : 'verified';
-    renderAll(false);
-  }
-
-  async function handleTakeawayAction(node, summary) {
-    if (!node) return;
-    if (!summary) { handleVerifyAction(node); return; }
-    if (DATA.liveApi) {
-      try {
-        const res = await fetch('/api/takeaway', {
-          method: 'POST', headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ target: node.slug, summary, verify: true }),
-        });
-        const json = await res.json();
-        if (json.ok && json.dataset) { applyDataset(json.dataset); renderAll(false); return; }
-      } catch {}
-    }
-    node.humanMarkdown = (node.humanMarkdown ? node.humanMarkdown + '\n' : '') + '- ' + summary;
-    node.status = 'verified';
-    renderAll(false);
-  }
-
-  async function handleGuardrailAction(node, rule) {
-    if (!node || !rule) return;
-    state.guardFormOpen = false;
-    if (DATA.liveApi) {
-      try {
-        const res = await fetch('/api/guardrail', {
-          method: 'POST', headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ target: node.slug, rule }),
-        });
-        const json = await res.json();
-        if (json.ok && json.dataset) { applyDataset(json.dataset); renderAll(false); return; }
-      } catch {}
-    }
-    node.guardrails = [...(node.guardrails || []), rule];
-    renderAll(false);
-  }
-
-  async function handleStudyRun(node) {
-    if (!DATA.liveApi || !node) return;
-    state.studyLoading = true;
-    state.studyError = '';
-    renderInspector();
-    try {
-      const res = await fetch('/api/study', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ target: node.slug, question: state.studyQuestion, provider: state.studyProvider, language: state.lang }),
-      });
-      const json = await res.json();
-      if (json.ok) state.studyAnswer = json.answer || '';
-      else state.studyError = json.error || 'Study CLI unavailable';
-    } catch (err) {
-      state.studyError = err.message || 'Study request failed';
-    } finally {
-      state.studyLoading = false;
-      renderInspector();
-    }
-  }
 
   function connectLiveEvents() {
     if (!DATA.liveApi || typeof EventSource === 'undefined') return;
@@ -2480,10 +2264,9 @@ export function renderAtlasHtml(dataset) {
   function updateCmd(qRaw) {
     const q = qRaw.trim().toLowerCase();
     const acts = [
-      { icon: 'desk', label: t('desk'), sub: 'View', run: () => switchView('desk') },
       { icon: 'graph', label: t('allObjects') + ' (1)', sub: 'View', run: () => switchView('ontology') },
       { icon: 'flow', label: 'Flow Pipeline (2)', sub: 'View', run: () => switchView('flow') },
-      { icon: 'check', label: t('verifyBtn'), sub: 'Action', run: () => handleVerifyAction(nodeById.get(state.selectedId)) },
+      { icon: 'matrix', label: t('matrix'), sub: 'View', run: () => switchView('matrix') },
       { icon: 'concept', label: 'Toggle Concept Layer', sub: 'Filter', run: () => { state.enabledTypes.has('concept') ? state.enabledTypes.delete('concept') : state.enabledTypes.add('concept'); renderAll(true); } },
     ];
     const makeHit = (n, tag = '') => ({
@@ -2525,7 +2308,7 @@ export function renderAtlasHtml(dataset) {
   document.getElementById('langBtn').addEventListener('click', () => { state.lang = state.lang === 'ko' ? 'en' : 'ko'; document.documentElement.lang = state.lang; renderAll(false); });
   document.getElementById('toggleRailBtn').addEventListener('click', () => { state.railCollapsed = !state.railCollapsed; renderChrome(); });
   document.getElementById('toggleInspBtn').addEventListener('click', () => { state.inspCollapsed = !state.inspCollapsed; renderChrome(); });
-  document.getElementById('openDeskFromBanner').addEventListener('click', () => switchView('desk'));
+  document.getElementById('openDeskFromBanner').addEventListener('click', () => { state.statusFilter = 'stale'; switchView('ontology'); });
   document.getElementById('dismissBanner').addEventListener('click', () => { state.bannerDismissed = true; renderChrome(); });
 
   const sp = document.getElementById('splitter');
@@ -2563,8 +2346,6 @@ export function renderAtlasHtml(dataset) {
     }
     else if (k === '[') { state.railCollapsed = !state.railCollapsed; renderChrome(); }
     else if (k === ']') { state.inspCollapsed = !state.inspCollapsed; renderChrome(); }
-    else if (k === 'v') handleVerifyAction(nodeById.get(state.selectedId));
-    else if (k === 's') { state.inspTab = 'study'; state.inspCollapsed = false; renderChrome(); renderInspector(); }
     else if (k === 'e') { state.isolateMode = !state.isolateMode; state.view !== 'ontology' ? switchView('ontology') : renderStage(true); }
     else if (k === 'f') fitCanvasToWorld(Boolean(state.selectedId));
     else if (k === 't') toggleFlowTrace();
