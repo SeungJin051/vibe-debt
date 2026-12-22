@@ -33,6 +33,7 @@ npm run demo
 
 ## Documentation
 
+- [Quickstart Playbook (Copy-Paste Prompts)](./docs/quickstart.md) — 2-Pass workflow, copy-paste agent prompts, and when to stop
 - [Installation & Sync](./INSTALL.md) — Claude Code, Cursor, Codex, Antigravity setup, Obsidian / Git sync
 - [CLI, MCP & Shortcuts](./docs/reference.md) — Commands, built-in MCP server, viewer shortcuts, and invariants
 

@@ -34,6 +34,7 @@ export function checkAtlas({
   atlasDir = '',
   repoSlug = '',
   strict = false,
+  maxNotes = 24,
   ctx: providedCtx = null,
 } = {}) {
   const ctx =
@@ -163,12 +164,17 @@ export function checkAtlas({
       guardrailOwners.get(norm).push({ note: relNote, rule: g });
     }
 
+    const generatedBy = typeof parsed.data.generated_by === 'string' && parsed.data.generated_by.trim()
+      ? parsed.data.generated_by.trim()
+      : 'ai';
+
     parsedNotes.push({
       relNote,
       slugKey: normalizeKey(slug),
       relKey: normalizeKey(relNote),
       title,
       type,
+      generatedBy,
       links: links.map((l) => normalizeKey(l)),
     });
   }
@@ -200,6 +206,15 @@ export function checkAtlas({
     });
   }
 
+  const noteCap = Number(maxNotes) > 0 ? Number(maxNotes) : 24;
+  if (parsedNotes.length > noteCap) {
+    warnings.push({
+      code: 'too_many_notes',
+      note: ctx.repoSlug,
+      message: `Atlas has ${parsedNotes.length} notes (recommended cap <= ${noteCap}). Enrich existing notes in place instead of spawning more sub-flows.`,
+    });
+  }
+
   for (const [, owners] of guardrailOwners.entries()) {
     if (owners.length > 1) {
       warnings.push({
@@ -210,6 +225,15 @@ export function checkAtlas({
     }
   }
 
+  const aiCount = parsedNotes.filter((n) => n.generatedBy !== 'bootstrap').length;
+  const bootstrapCount = parsedNotes.length - aiCount;
+  const enrichment = {
+    aiCount,
+    bootstrapCount,
+    totalNotes: parsedNotes.length,
+    percent: parsedNotes.length ? Math.round((aiCount / parsedNotes.length) * 100) : 0,
+  };
+
   return {
     ok: errors.length === 0 && (!strict || warnings.length === 0),
     strict: Boolean(strict),
@@ -217,6 +241,7 @@ export function checkAtlas({
     repoSlug: ctx.repoSlug,
     repoAtlasDir: ctx.repoAtlasDir,
     totalNotes: noteFiles.length,
+    enrichment,
     errorCount: errors.length,
     warningCount: warnings.length,
     errors,
@@ -225,10 +250,14 @@ export function checkAtlas({
 }
 
 export function formatCheckReport(report) {
+  const enr = report.enrichment;
   const lines = [
     `vibedebt check — ${report.repoSlug} (${report.totalNotes} notes)`,
     `Status: ${report.ok ? 'PASS' : 'FAIL'} (${report.errorCount} error(s), ${report.warningCount} warning(s)${report.strict ? ', strict' : ''})`,
   ];
+  if (enr) {
+    lines.push(`Enrichment: ${enr.aiCount}/${enr.totalNotes} AI-enriched (${enr.percent}%)${enr.bootstrapCount ? `, ${enr.bootstrapCount} skeleton` : ''}`);
+  }
   if (report.errors.length > 0) {
     lines.push('', 'Errors:');
     for (const e of report.errors) lines.push(`  [ERR:${e.code}] ${e.note} — ${e.message}`);
@@ -246,6 +275,7 @@ runCli(import.meta.url, (args) => {
     atlasDir: args.atlas || args.vault || '',
     repoSlug: args['repo-slug'] || '',
     strict: Boolean(args.strict),
+    maxNotes: args['max-notes'] ? Number(args['max-notes']) : 24,
   });
   const out = args.json ? JSON.stringify(report, null, 2) : formatCheckReport(report);
   console.log(out);

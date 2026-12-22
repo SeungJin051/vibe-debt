@@ -33,6 +33,7 @@ npm run demo
 
 ## 문서
 
+- [빠른 시작 플레이북 (복붙용 프롬프트)](./docs/quickstart.ko.md) — 2-Pass 워크플로우, 복붙 프롬프트 3종, 멈추는 기준
 - [설치 및 동기화](./INSTALL.md) — Claude Code, Cursor, Codex, Antigravity 연결, Obsidian · Git 동기화
 - [CLI · MCP · 단축키](./docs/reference.md) — 명령어, 내장 MCP 서버, 뷰어 단축키, 안전장치
 

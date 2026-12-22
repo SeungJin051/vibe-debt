@@ -17,11 +17,13 @@ interactive `atlas.html`) — in **1–2 minutes** via Progressive Mapping.
 ## Rules (Non-Negotiable)
 
 1. **Zero-footprint**: Never create any `.md` or `.html` Atlas file inside the target repository. Always write through `bin/vibedebt.mjs` to the external Atlas path (`~/.vibedebt/atlas/` by default).
-2. **Anti-spaghetti**: Map **logical modules** (12-16 per repo), **end-to-end execution flows** (3-10 per repo), and **evergreen concepts** — never dump one note per source file.
-3. **Never write raw secrets**: List secret environment variable *names* only (e.g., `DATABASE_URL`). `sync-note` and `sync-batch` hard-block API keys, private keys, JWTs, and password-bearing URIs.
-4. **Anti-slop prose & Deep Comprehension (CS Foundations)**: Ban vague filler ("This module robustly orchestrates..."), and never artificially shorten real explanations. Every note MUST include `## How It Works` (or `## System Overview`), `## Key Concepts & CS Foundations` (or `## 핵심 개념 & CS 지식` — explaining the underlying CS, runtime, browser/OS, networking, or design-pattern concepts the code relies on and why those trade-offs were made), `## Connection Contracts` (explaining *why* each `[[Wikilink]]` exists and how it fails), and `## Hidden Assumptions & Failure Modes` grounded in real `path/to/file:line` coordinates.
-5. **Batch writes, single HTML build**: Prefer `sync-batch` (one JSON payload for 4-10 notes) over serial `sync-note` loops to avoid 15-25 turn round-trips.
-6. **Language (`en` | `ko`)**: Respect the repo's configured `language` (shown as `lang=en` or `lang=ko` on `SessionStart`) or match the user's prompt language while keeping YAML frontmatter keys and `## Guardrails` headings intact.
+2. **2-Pass Anti-Spaghetti Budget (<= 20–24 notes)**: Pass 1 targets **1** `architecture`, **3–5** core `flow` notes, and **8–14** logical `module` notes (<= 20 total). On follow-up enrichment (Pass 2), **enrich existing notes in place** instead of spawning endless sub-flow or per-file notes (stay <= 24 total unless the user explicitly asks for more).
+3. **Read-Before-Overwrite (No Regressions)**: Before updating any existing note whose `generated_by` is `ai`, ALWAYS read its current Markdown file first and **merge** new findings while preserving previously verified contracts, failure modes, and CS foundations. Never blindly replace a detailed note with a thinner summary.
+4. **Verified Line Anchors Only (No Hand-Counting)**: NEVER guess or count line numbers by eye. Every `path/to/file:line` anchor MUST come directly from `rg -n`, `nl -ba`, or `vibedebt scan --deep` output. If you have not checked the exact line number, cite the file path without a fake line number.
+5. **Never write raw secrets**: List secret environment variable *names* only (e.g., `DATABASE_URL`). `sync-note` and `sync-batch` hard-block API keys, private keys, JWTs, and password-bearing URIs.
+6. **Anti-slop prose & Deep Comprehension (CS Foundations)**: Ban vague filler ("This module robustly orchestrates..."), and never artificially shorten real explanations. Every note MUST include `## How It Works` (or `## System Overview`), `## Key Concepts & CS Foundations` (or `## 핵심 개념 & CS 지식` — explaining the underlying CS, runtime, browser/OS, networking, or design-pattern concepts the code relies on and why those trade-offs were made), `## Connection Contracts` (explaining *why* each `[[Wikilink]]` exists and how it fails), and `## Hidden Assumptions & Failure Modes`.
+7. **Batch writes, single HTML build**: Prefer `sync-batch` (one JSON payload for 4-10 notes) over serial `sync-note` loops to avoid 15-25 turn round-trips.
+8. **Language (`en` | `ko`)**: Respect the repo's configured `language` or match the user's prompt language while keeping YAML frontmatter keys intact.
 
 ## Procedure (Progressive Mapping: 2s Skeleton -> 1-2 min Core Atlas)
 
@@ -47,7 +49,7 @@ Run deep static extraction to get clusters, exported `file:line` symbols, HTTP/R
 node <plugin_root>/bin/vibedebt.mjs scan --deep --repo <repo_root>
 ```
 
-Use `scan --deep` to check `repoProfile` (`frontend` | `backend` | `fullstack` | `library`) and pick the **3–5 highest-impact end-to-end flows** (or the specific domain the user asked for). Read only the targeted entrypoint/boundary files (if your harness supports parallel read-only subagents, trace independent domains concurrently).
+Use `scan --deep` to check `repoProfile` (`frontend` | `backend` | `fullstack` | `library`) and pick the **3–5 highest-impact end-to-end flows** (or the specific domain the user asked for). Read only the targeted entrypoint/boundary files and confirm every line anchor with `rg -n`.
 
 **Adapt ontology framing to `repoProfile`** (never force BE/DB terms onto a frontend-only repo):
 - `frontend`: focus on user flows (`entry`), UI feature/shell modules (`fe`), API client/auth/state/hooks (`boundary`), and build/CI (`infra`). Do **not** create fake `schema` notes for Zod/TS client types.
@@ -55,7 +57,7 @@ Use `scan --deep` to check `repoProfile` (`frontend` | `backend` | `fullstack` |
 - `fullstack`: map FE (`fe`), API/contract boundaries (`boundary`), BE services (`be`), and DB/infra/CI (`infra`).
 - `library`: map CLI/public API entry (`fe`), core engine (`be`), IO/adapters (`boundary`), and build/CI (`infra`).
 
-Read [references/note-schemas.md](./references/note-schemas.md) for the exact schemas (`## How It Works`, `## Execution Flow`, `## Connection Contracts`, `## Hidden Assumptions & Failure Modes`).
+Read [references/note-schemas.md](./references/note-schemas.md) for the exact schemas (`## How It Works`, `## Key Concepts & CS Foundations`, `## Execution Flow`, `## Connection Contracts`, `## Hidden Assumptions & Failure Modes`).
 
 ### 3. Batch-write Core Flows + Enriched Architecture/Modules in 1–2 calls
 Pipe a JSON array of notes into `sync-batch` (resolves `[[Wikilinks]]` across the entire batch at once and compiles `atlas.html` once at the end):
@@ -70,24 +72,24 @@ node <plugin_root>/bin/vibedebt.mjs sync-batch --repo <repo_root> <<'EOF'
     "layer": ["fe", "boundary", "be"],
     "sourceFiles": ["src/fe/Checkout.tsx", "src/api/checkout.ts", "src/billing/charge.ts"],
     "tags": ["checkout", "billing"],
-    "autoContent": "## How It Works\n...\n\n## Execution Flow\n1. ...\n\n## Connection Contracts\n| Target | Contract / Purpose | Failure Mode | Anchor |\n|---|---|---|---|..."
+    "autoContent": "## How It Works\n...\n\n## Key Concepts & CS Foundations\n- **Idempotency** — ...\n\n## Execution Flow\n1. ...\n\n## Connection Contracts\n| Target | Contract / Purpose | Failure Mode | Anchor |\n|---|---|---|---|..."
   }
 ]
 EOF
 ```
 
 - `sync-batch` automatically promotes `generated_by: bootstrap` notes to `generated_by: ai` when you enrich them, while preserving all human notes outside `<!-- vibedebt:auto:start -->` ... `<!-- vibedebt:auto:end -->`.
-- If you only need to update one note, `sync-note` remains available.
+- Before overwriting an existing `generated_by: ai` note, read it first and merge updates so no verified insight is lost.
 
 ### 4. Validate Atlas hygiene
-Run the deterministic integrity check to verify zero broken links, valid `file:line` anchors, and zero secret leaks:
+Run the deterministic integrity check to verify zero broken links, valid `file:line` anchors, zero secret leaks, and check AI enrichment progress + note count:
 
 ```bash
 node <plugin_root>/bin/vibedebt.mjs check --repo <repo_root>
 ```
 
-### 5. Hand off concisely
-Report:
-- Synced/enriched note counts (`created`, `updated`, `skipped`) and `check` status
+### 5. Hand off cleanly (know when to stop)
+Report concisely:
+- Synced/enriched note counts (`created`, `updated`, `skipped`), `check` status, and AI enrichment progress (`aiCount / totalNotes`)
 - The generated `atlas.html` path (or suggest `vibedebt open`)
-- Offer **Tier 2 Deepening** on demand (e.g., "Say which flow or module you want traced deeper next") rather than mapping the entire repo in one 12-minute pass.
+- Stop cleanly once the requested scope is covered — do not push unbounded extra sub-features unless the user asks.

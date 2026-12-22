@@ -129,7 +129,12 @@ test('checkAtlas detects warnings (orphan module) vs errors (broken wikilink, dr
     const baseReport = checkAtlas({ repoPath: repo, atlasDir: atlas, strict: false });
     assert.equal(baseReport.ok, true);
     assert.equal(baseReport.errorCount, 0);
+    assert.equal(baseReport.enrichment.aiCount, 4);
+    assert.equal(baseReport.enrichment.percent, 100);
     assert.ok(baseReport.warnings.some((w) => w.code === 'orphan_module'));
+
+    const capReport = checkAtlas({ repoPath: repo, atlasDir: atlas, strict: false, maxNotes: 3 });
+    assert.ok(capReport.warnings.some((w) => w.code === 'too_many_notes'));
 
     const strictReport = checkAtlas({ repoPath: repo, atlasDir: atlas, strict: true });
     assert.equal(strictReport.ok, false);
