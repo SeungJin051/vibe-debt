@@ -64,7 +64,8 @@
       flows: '실행 흐름', types: '오브젝트 그룹', atlasSummary: '아틀라스 현황',
       searchPlaceholder: '기능, 파일명, 키워드 검색...',
       staleBanner: '코드 변경으로 업데이트가 필요한 노트가 {n}개 있습니다.', reviewNow: '변경된 노드 보기',
-      fit: '맞춤', fitTitle: '화면 맞춤 · 배치 정렬 (F)', playTrace: '흐름 재생 (T)', stopTrace: '중지 (T)',
+      fit: '맞춤', fitTitle: '화면 맞춤 (F)', playTrace: '흐름 재생 (T)', stopTrace: '중지 (T)',
+      spreadLabel: '간격', spreadDown: '노드 간격 좁히기', spreadUp: '노드 간격 넓히기', spreadReset: '기본 간격(1.0x)으로 복원',
       filterAll: '전체', filterStale: '코드 변경됨', expandDocs: '전체 문서', backToGraph: '이전으로 (Esc)',
       hints: '노드/연결선 클릭 · ⌘B / ⌘⇧B 패널 · ⌘K 검색 · 1/2/3/Space 뷰 · Alt+←/→ 히스토리',
       briefTitle: '핵심 브리핑', csTitle: '핵심 개념 · CS 지식', connSection: '연결 관계 상세 (Connection Contracts)',
@@ -80,7 +81,8 @@
       flows: 'Execution Flows', types: 'Object Groups', atlasSummary: 'Atlas Overview',
       searchPlaceholder: 'Search flows, files, keywords...',
       staleBanner: '{n} mapped notes are stale against current code changes.', reviewNow: 'Filter stale',
-      fit: 'Fit', fitTitle: 'Fit view & reset layout (F)', playTrace: 'Play Trace (T)', stopTrace: 'Stop (T)',
+      fit: 'Fit', fitTitle: 'Fit view (F)', playTrace: 'Play Trace (T)', stopTrace: 'Stop (T)',
+      spreadLabel: 'Gap', spreadDown: 'Decrease node spacing', spreadUp: 'Increase node spacing', spreadReset: 'Reset node spacing (1.0x)',
       filterAll: 'All', filterStale: 'Stale', expandDocs: 'Full Docs', backToGraph: 'Back (Esc)',
       hints: 'Click nodes or edges · ⌘B / ⌘⇧B Panes · ⌘K Search · 1/2/3/Space Views · Alt+←/→ History',
       briefTitle: 'Quick Briefing', csTitle: 'Core Concepts & CS Foundations', connSection: 'Connection Contracts (Incoming & Outgoing)',
@@ -112,6 +114,7 @@
     inspCollapsed: false,
     bannerDismissed: false,
     listGroupBy: 'type',
+    spread: 1.0,
     backStack: [],
     fwdStack: [],
     recentIds: [],
@@ -123,11 +126,13 @@
   };
 
   const cam = { x: 0, y: 0, scale: 0.9 };
+  const baseObsPos = new Map();
   const obsPos = new Map();
   const flowPos = new Map();
   const nodeBoxCache = new Map();
+  let baseLaneGuides = [];
   let activeLaneGuides = [];
-  let hasCustomLayout = false;
+  let layoutCenter = { x: 0, y: 0 };
 
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const t = (k) => (I18N[state.lang] && I18N[state.lang][k]) || I18N.en[k] || k;
@@ -253,16 +258,16 @@
     const present = profileLanes.filter((l) => l.id !== 'concept' && mapNodes.some((n) => n._layer === l.id));
     const laneX = {};
     if (present.length >= 2) {
-      const spacing = present.length === 2 ? 420 : present.length === 3 ? 340 : 300;
+      const spacing = present.length === 2 ? 440 : present.length === 3 ? 360 : 320;
       const startX = 180;
-      activeLaneGuides = present.map((meta, idx) => {
+      baseLaneGuides = present.map((meta, idx) => {
         const x = startX + idx * spacing;
         laneX[meta.id] = x;
         return { ...meta, x };
       });
       laneX.concept = startX + ((present.length - 1) * spacing) / 2;
     } else {
-      activeLaneGuides = [];
+      baseLaneGuides = [];
       for (const l of profileLanes) laneX[l.id] = 520;
     }
     return laneX;
@@ -274,27 +279,26 @@
     return list;
   }
 
-  const posStorageKey = () => `vibedebt-obs-pos-v72:${currentProfile()}:${DATA.repoSlug || 'default'}`;
-  function loadSavedPositions() {
+  const spreadStorageKey = () => `vibedebt-obs-spread:${DATA.repoSlug || 'default'}`;
+  function loadSavedSpread() {
     try {
-      const obj = JSON.parse(localStorage.getItem(posStorageKey()) || 'null');
-      if (obj && typeof obj === 'object') {
-        for (const [id, p] of Object.entries(obj)) {
-          if (p && typeof p.x === 'number' && typeof p.y === 'number') obsPos.set(id, { x: p.x, y: p.y });
-        }
-        if (obsPos.size > 0) hasCustomLayout = true;
-      }
+      const v = Number(localStorage.getItem(spreadStorageKey()));
+      if (Number.isFinite(v) && v >= 1.0 && v <= 2.6) state.spread = Math.round(v * 100) / 100;
     } catch {}
   }
-  function savePositions() {
-    hasCustomLayout = true;
-    try {
-      const obj = {};
-      for (const [id, p] of obsPos.entries()) obj[id] = { x: Math.round(p.x), y: Math.round(p.y) };
-      localStorage.setItem(posStorageKey(), JSON.stringify(obj));
-    } catch {}
+  function saveSpread() {
+    try { localStorage.setItem(spreadStorageKey(), String(state.spread)); } catch {}
   }
-  loadSavedPositions();
+  loadSavedSpread();
+
+  function applySpreadPositions() {
+    const s = state.spread, cx = layoutCenter.x, cy = layoutCenter.y;
+    obsPos.clear();
+    for (const [id, p] of baseObsPos.entries()) {
+      obsPos.set(id, { x: cx + (p.x - cx) * s, y: cy + (p.y - cy) * s });
+    }
+    activeLaneGuides = baseLaneGuides.map((l) => ({ ...l, x: cx + (l.x - cx) * s }));
+  }
 
   function seededRand(seed) {
     let s = seed >>> 0;
@@ -304,16 +308,15 @@
   function ensureObsidianLayout(forceReset = false) {
     const mapNodes = (DATA.nodes || []).filter((n) => n.type !== 'architecture');
     if (!mapNodes.length) return;
-    const laneX = computeDynamicLanes(mapNodes);
-    if (!forceReset && mapNodes.every((n) => obsPos.has(n.id))) return;
-    if (forceReset) {
-      obsPos.clear();
-      hasCustomLayout = false;
-      try { localStorage.removeItem(posStorageKey()); } catch {}
+    if (!forceReset && baseObsPos.size === mapNodes.length && mapNodes.every((n) => baseObsPos.has(n.id))) {
+      applySpreadPositions();
+      return;
     }
+    const laneX = computeDynamicLanes(mapNodes);
+    baseObsPos.clear();
 
     const rng = seededRand(4211 + mapNodes.length);
-    const hasLanes = activeLaneGuides.length >= 2;
+    const hasLanes = baseLaneGuides.length >= 2;
     const perLane = new Map();
     for (const n of mapNodes) {
       const k = hasLanes ? n._layer : (n.type === 'flow' ? 'flow' : n.type === 'module' ? 'module' : 'other');
@@ -321,9 +324,9 @@
       perLane.get(k).push(n);
     }
 
-    const totalH = Math.max(460, Math.min(920, mapNodes.length * 46));
+    const maxLaneCount = Math.max(1, ...[...perLane.values()].map((b) => b.length));
+    const totalH = Math.max(480, maxLaneCount * 96);
     const sim = mapNodes.map((n) => {
-      const existing = !forceReset ? obsPos.get(n.id) : null;
       const box = measureNodeBox(n);
       const bucketKey = hasLanes ? n._layer : (n.type === 'flow' ? 'flow' : n.type === 'module' ? 'module' : 'other');
       const bucket = perLane.get(bucketKey) || [n];
@@ -331,12 +334,12 @@
       const ySpread = bucket.length > 1 ? 80 + (bIdx / (bucket.length - 1)) * (totalH - 120) : totalH / 2;
       let bx = laneX[n._layer] ?? 520;
       if (!hasLanes) bx = n.type === 'flow' ? 220 : (n.type === 'infra' || n.type === 'schema' || n.type === 'pipeline') ? 860 : 540 + (rng() - 0.5) * 260;
-      const by = n._layer === 'concept' ? totalH + 60 : ySpread;
+      const by = n._layer === 'concept' ? totalH + 80 : ySpread;
       return {
         id: n.id, w: box.w, h: box.h,
-        x: existing ? existing.x : bx + (rng() - 0.5) * 90,
-        y: existing ? existing.y : by + (rng() - 0.5) * 40,
-        vx: 0, vy: 0, targetX: bx, targetY: by, pinned: Boolean(existing),
+        x: bx + (rng() - 0.5) * 70,
+        y: by + (rng() - 0.5) * 32,
+        vx: 0, vy: 0, targetX: bx, targetY: by,
       };
     });
 
@@ -344,9 +347,9 @@
     const simEdges = edgeList
       .map((e) => [simMap.get(e.source), simMap.get(e.target)])
       .filter(([a, b]) => a && b)
-      .map(([a, b]) => [a, b, Math.max(210, (a.w + b.w) * 0.52 + 78)]);
+      .map(([a, b]) => [a, b, Math.max(220, (a.w + b.w) * 0.54 + 84)]);
 
-    const xPull = hasLanes ? 0.022 : 0.011;
+    const xPull = hasLanes ? 0.024 : 0.011;
     const len = sim.length;
     for (let iter = 0; iter < 180; iter += 1) {
       const alpha = 1 - iter / 200;
@@ -357,37 +360,34 @@
           let dx = b.x - a.x, dy = b.y - a.y, d2 = dx * dx + dy * dy;
           if (d2 < 360000) {
             if (d2 < 1) { dx = 0.7; dy = 0.7; d2 = 1; }
-            const d = Math.sqrt(d2), rep = (14500 / d2) * alpha;
+            const d = Math.sqrt(d2), rep = (15000 / d2) * alpha;
             const fx = (dx / d) * rep, fy = (dy / d) * rep;
-            if (!a.pinned) { a.vx -= fx; a.vy -= fy; }
-            if (!b.pinned) { b.vx += fx; b.vy += fy; }
+            a.vx -= fx; a.vy -= fy;
+            b.vx += fx; b.vy += fy;
           }
-          const minDx = (a.w + b.w) * 0.5 + 34, minDy = (a.h + b.h) * 0.5 + 32;
+          const minDx = (a.w + b.w) * 0.5 + 40, minDy = (a.h + b.h) * 0.5 + 34;
           const adx = dx < 0 ? -dx : dx, ady = dy < 0 ? -dy : dy;
           if (adx < minDx && ady < minDy) {
             const ox = minDx - adx, oy = minDy - ady;
-            if (oy <= ox) {
-              const py = oy * 0.24 * (dy >= 0 ? 1 : -1);
-              if (!a.pinned) a.vy -= py;
-              if (!b.pinned) b.vy += py;
+            if (oy <= ox * 1.25) {
+              const py = oy * 0.28 * (dy >= 0 ? 1 : -1);
+              a.vy -= py; b.vy += py;
             } else {
-              const px = ox * 0.18 * (dx >= 0 ? 1 : -1);
-              if (!a.pinned) a.vx -= px;
-              if (!b.pinned) b.vx += px;
+              const px = ox * 0.22 * (dx >= 0 ? 1 : -1);
+              a.vx -= px; b.vx += px;
             }
           }
         }
       }
       for (const [a, b, ideal] of simEdges) {
         const dx = b.x - a.x, dy = b.y - a.y, d = Math.sqrt(dx * dx + dy * dy) || 1;
-        const k = (d - ideal) * 0.015 * alpha, fx = (dx / d) * k, fy = (dy / d) * k;
-        if (!a.pinned) { a.vx += fx; a.vy += fy; }
-        if (!b.pinned) { b.vx -= fx; b.vy -= fy; }
+        const k = (d - ideal) * 0.014 * alpha, fx = (dx / d) * k, fy = (dy / d) * k;
+        a.vx += fx; a.vy += fy;
+        b.vx -= fx; b.vy -= fy;
       }
       let maxStep = 0;
       for (let i = 0; i < len; i += 1) {
         const s = sim[i];
-        if (s.pinned) continue;
         s.vx = (s.vx + (s.targetX - s.x) * xPull * alpha) * 0.78;
         s.vy = (s.vy + (s.targetY - s.y) * 0.004 * alpha) * 0.78;
         s.x += s.vx; s.y += s.vy;
@@ -396,7 +396,45 @@
       }
       if (iter > 40 && maxStep < 0.25) break;
     }
-    sim.forEach((s) => obsPos.set(s.id, { x: s.x, y: s.y }));
+
+    // Strict deterministic AABB zero-overlap pass so no two node boxes ever collide
+    const PAD_X = 40, PAD_Y = 32;
+    for (let pass = 0; pass < 80; pass += 1) {
+      let overlapped = false;
+      for (let i = 0; i < len; i += 1) {
+        const a = sim[i];
+        for (let j = i + 1; j < len; j += 1) {
+          const b = sim[j];
+          const dx = b.x - a.x, dy = b.y - a.y;
+          const minDx = (a.w + b.w) * 0.5 + PAD_X;
+          const minDy = (a.h + b.h) * 0.5 + PAD_Y;
+          const adx = dx < 0 ? -dx : dx, ady = dy < 0 ? -dy : dy;
+          if (adx < minDx && ady < minDy) {
+            overlapped = true;
+            const ox = minDx - adx, oy = minDy - ady;
+            if (oy <= ox * 1.35) {
+              const dir = dy === 0 ? (i < j ? 1 : -1) : (dy > 0 ? 1 : -1);
+              const push = oy * 0.52 * dir;
+              a.y -= push; b.y += push;
+            } else {
+              const dir = dx === 0 ? (i < j ? 1 : -1) : (dx > 0 ? 1 : -1);
+              const push = ox * 0.52 * dir;
+              a.x -= push; b.x += push;
+            }
+          }
+        }
+      }
+      if (!overlapped) break;
+    }
+
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    for (const s of sim) {
+      baseObsPos.set(s.id, { x: s.x, y: s.y });
+      if (s.x < x0) x0 = s.x; if (s.y < y0) y0 = s.y;
+      if (s.x > x1) x1 = s.x; if (s.y > y1) y1 = s.y;
+    }
+    layoutCenter = { x: (x0 + x1) / 2, y: (y0 + y1) / 2 };
+    applySpreadPositions();
   }
 
   function getFlowPipelineData(flowId) {
@@ -773,7 +811,7 @@
             return `<g class="obs-node ${n.status === 'verified' ? 'verified ' : ''}${isSel ? 'selected ' : ''}${isNbr ? 'neighbor ' : ''}${isDim ? 'dim' : ''}" data-nid="${esc(n.id)}" transform="translate(${p.x.toFixed(1)},${p.y.toFixed(1)})">${renderPillNodeInner(n, box)}</g>`;
           }).join('')}</g>` +
         '</g></svg><div class="edge-tip" id="edgeTip"></div>' +
-        `<div class="canvas-hud"><button class="hud-btn" id="zOut">−</button><span class="hud-btn" id="zPct" style="cursor:default;font-family:var(--font-mono)">${Math.round(cam.scale * 100)}%</span><button class="hud-btn" id="zIn">+</button><span class="hud-sep"></span><button class="hud-btn" id="fitB" title="${esc(t('fitTitle'))}">${esc(t('fit'))}</button></div>` +
+        `<div class="canvas-hud"><button class="hud-btn" id="zOut">−</button><span class="hud-btn" id="zPct" style="cursor:default;font-family:var(--font-mono)">${Math.round(cam.scale * 100)}%</span><button class="hud-btn" id="zIn">+</button><span class="hud-sep"></span><button class="hud-btn" id="fitB" title="${esc(t('fitTitle'))}">${esc(t('fit'))}</button><span class="hud-sep"></span><button class="hud-btn" id="spOut" title="${esc(t('spreadDown'))}"${state.spread <= 1.0 ? ' disabled' : ''}>−</button><button class="hud-btn" id="spVal" title="${esc(t('spreadReset'))}" style="font-family:var(--font-mono)">${esc(t('spreadLabel'))} ${state.spread.toFixed(2).replace(/\.?0+$/, '')}x</button><button class="hud-btn" id="spIn" title="${esc(t('spreadUp'))}"${state.spread >= 2.6 ? ' disabled' : ''}>+</button></div>` +
       '</div>';
 
     stage.querySelectorAll('[data-sf]').forEach((b) => b.addEventListener('click', () => { state.statusFilter = b.getAttribute('data-sf'); renderStage(true); }));
@@ -808,10 +846,44 @@
     });
   }
 
-  function updateDraggedNodeEdges(nid) {
+  function setSpread(nextSpread) {
+    const clamped = Math.round(Math.max(1.0, Math.min(2.6, nextSpread)) * 100) / 100;
+    if (clamped === state.spread) return;
+    const oldSpread = state.spread;
+    state.spread = clamped;
+    saveSpread();
+    applySpreadPositions();
+
+    // Keep the visual anchor (selected node or layout center) stationary while spacing expands/contracts
+    const anchorBase = state.selectedId && baseObsPos.has(state.selectedId) ? baseObsPos.get(state.selectedId) : layoutCenter;
+    const oldAx = layoutCenter.x + (anchorBase.x - layoutCenter.x) * oldSpread;
+    const oldAy = layoutCenter.y + (anchorBase.y - layoutCenter.y) * oldSpread;
+    const newAx = layoutCenter.x + (anchorBase.x - layoutCenter.x) * clamped;
+    const newAy = layoutCenter.y + (anchorBase.y - layoutCenter.y) * clamped;
+    cam.x -= (newAx - oldAx) * cam.scale;
+    cam.y -= (newAy - oldAy) * cam.scale;
+    applyCamera();
+
+    const visNodes = visibleGraphNodes();
+    let minY = 60, maxY = 520;
+    if (visNodes.length) {
+      const ys = visNodes.map((n) => obsPos.get(n.id)?.y ?? 200);
+      minY = Math.min(...ys) - 46;
+      maxY = Math.max(...ys) + 52;
+    }
+    const guides = document.getElementById('guidesLayer');
+    if (guides) {
+      guides.innerHTML = activeLaneGuides.map((l) => {
+        const lbl = l[state.lang] || l.id, pw = Math.max(96, lbl.length * 8.4 + 26), hy = Math.round(minY - 22);
+        return `<line class="region-guide-line" x1="${l.x}" y1="${hy + 12}" x2="${l.x}" y2="${Math.round(maxY)}" /><rect class="region-guide-pill" x="${(l.x - pw / 2).toFixed(1)}" y="${hy - 11}" width="${pw.toFixed(1)}" height="22" rx="6" /><text class="region-guide-lbl" x="${l.x}" y="${hy + 4}" text-anchor="middle">${esc(lbl)}</text>`;
+      }).join('');
+    }
+    document.querySelectorAll('#nodesLayer .obs-node').forEach((el) => {
+      const p = obsPos.get(el.getAttribute('data-nid'));
+      if (p) el.setAttribute('transform', `translate(${p.x.toFixed(1)},${p.y.toFixed(1)})`);
+    });
     document.querySelectorAll('#edgesLayer .obs-edge-g').forEach((g) => {
       const s = g.getAttribute('data-src'), tg = g.getAttribute('data-tgt');
-      if (s !== nid && tg !== nid) return;
       const a = obsPos.get(s), b = obsPos.get(tg);
       if (!a || !b) return;
       const seg = rectEdgeLine(a.x, a.y, measureNodeBox(nodeById.get(s)), b.x, b.y, measureNodeBox(nodeById.get(tg)));
@@ -820,6 +892,10 @@
         ln.setAttribute('x2', seg.x2.toFixed(1)); ln.setAttribute('y2', seg.y2.toFixed(1));
       });
     });
+    const spVal = document.getElementById('spVal'), spOut = document.getElementById('spOut'), spIn = document.getElementById('spIn');
+    if (spVal) spVal.textContent = `${t('spreadLabel')} ${state.spread.toFixed(2).replace(/\.?0+$/, '')}x`;
+    if (spOut) spOut.disabled = state.spread <= 1.0;
+    if (spIn) spIn.disabled = state.spread >= 2.6;
   }
 
   function renderObsidianFlow(stage, refit) {
@@ -1079,7 +1155,7 @@
     let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
     pts.forEach((p) => { if (p.x < x0) x0 = p.x; if (p.y < y0) y0 = p.y; if (p.x > x1) x1 = p.x; if (p.y > y1) y1 = p.y; });
     const bw = Math.max(240, x1 - x0 + 260), bh = Math.max(200, y1 - y0 + 200);
-    cam.scale = Math.max(0.45, Math.min(1.45, Math.min((r.width - 56) / bw, (r.height - 84) / bh)));
+    cam.scale = Math.max(0.24, Math.min(1.45, Math.min((r.width - 56) / bw, (r.height - 84) / bh)));
     cam.x = r.width / 2 - ((x0 + x1) / 2) * cam.scale;
     cam.y = r.height / 2 - ((y0 + y1) / 2) * cam.scale;
     applyCamera();
@@ -1093,7 +1169,7 @@
     wrap.addEventListener('wheel', (e) => {
       e.preventDefault();
       const r = wrap.getBoundingClientRect(), mx = e.clientX - r.left, my = e.clientY - r.top;
-      const ns = Math.max(0.32, Math.min(2.4, cam.scale * (e.deltaY > 0 ? 0.91 : 1.09)));
+      const ns = Math.max(0.22, Math.min(2.4, cam.scale * (e.deltaY > 0 ? 0.91 : 1.09)));
       cam.x = mx - (mx - cam.x) * (ns / cam.scale);
       cam.y = my - (my - cam.y) * (ns / cam.scale);
       cam.scale = ns;
@@ -1105,11 +1181,9 @@
       moved = false;
       const ng = e.target.closest('.obs-node'), eg = e.target.closest('.obs-edge-g');
       if (ng) {
-        const id = ng.getAttribute('data-nid'), pos = isFlow ? flowPos.get(id) : obsPos.get(id);
-        drag = { type: 'node', id, el: ng, sx: e.clientX, sy: e.clientY, ox: pos?.x || 0, oy: pos?.y || 0 };
-        if (!isFlow) ng.classList.add('dragging');
+        drag = { type: 'node', id: ng.getAttribute('data-nid'), sx: e.clientX, sy: e.clientY, ox: cam.x, oy: cam.y };
       } else if (eg) {
-        drag = { type: 'edge', key: eg.getAttribute('data-ekey'), sx: e.clientX, sy: e.clientY };
+        drag = { type: 'edge', key: eg.getAttribute('data-ekey'), sx: e.clientX, sy: e.clientY, ox: cam.x, oy: cam.y };
       } else {
         drag = { type: 'canvas', sx: e.clientX, sy: e.clientY, ox: cam.x, oy: cam.y };
         wrap.classList.add('panning');
@@ -1118,19 +1192,16 @@
     });
 
     wrap.addEventListener('pointermove', (e) => {
-      if (drag && drag.type === 'canvas') {
+      if (drag) {
         const dx = e.clientX - drag.sx, dy = e.clientY - drag.sy;
-        if (Math.hypot(dx, dy) > 3) moved = true;
-        cam.x = drag.ox + dx; cam.y = drag.oy + dy;
-        applyCamera();
-      } else if (drag && drag.type === 'node' && !isFlow) {
-        const dx = (e.clientX - drag.sx) / cam.scale, dy = (e.clientY - drag.sy) / cam.scale;
-        if (Math.hypot(dx, dy) > 4) moved = true;
+        if (Math.hypot(dx, dy) > 4) {
+          moved = true;
+          wrap.classList.add('panning');
+        }
         if (moved) {
-          const nx = drag.ox + dx, ny = drag.oy + dy;
-          obsPos.set(drag.id, { x: nx, y: ny });
-          drag.el.setAttribute('transform', `translate(${nx.toFixed(1)},${ny.toFixed(1)})`);
-          updateDraggedNodeEdges(drag.id);
+          // Nodes stay locked in their ontology positions; dragging anywhere pans the viewport smoothly.
+          cam.x = drag.ox + dx; cam.y = drag.oy + dy;
+          applyCamera();
         }
       }
       if (!drag && tip) {
@@ -1152,9 +1223,8 @@
       if (!drag) return;
       const cur = drag; drag = null;
       wrap.classList.remove('panning');
-      cur.el?.classList.remove('dragging');
       try { wrap.releasePointerCapture(e.pointerId); } catch {}
-      if (moved) { if (cur.type === 'node') savePositions(); return; }
+      if (moved) return;
       if (cur.type === 'node') {
         const now = Date.now();
         if (lastId === cur.id && now - lastAt < 320) { lastId = null; selectNode(cur.id, false); openDocsView(); }
@@ -1168,11 +1238,11 @@
     wrap.addEventListener('pointerup', endPtr);
     wrap.addEventListener('pointercancel', endPtr);
     document.getElementById('zIn')?.addEventListener('click', () => { cam.scale = Math.min(2.2, cam.scale * 1.2); applyCamera(); });
-    document.getElementById('zOut')?.addEventListener('click', () => { cam.scale = Math.max(0.35, cam.scale * 0.82); applyCamera(); });
-    document.getElementById('fitB')?.addEventListener('click', () => {
-      if (!isFlow && hasCustomLayout) { ensureObsidianLayout(true); renderStage(true); }
-      else fitCanvasToWorld(false);
-    });
+    document.getElementById('zOut')?.addEventListener('click', () => { cam.scale = Math.max(0.24, cam.scale * 0.82); applyCamera(); });
+    document.getElementById('fitB')?.addEventListener('click', () => fitCanvasToWorld(false));
+    document.getElementById('spIn')?.addEventListener('click', () => setSpread(state.spread + 0.25));
+    document.getElementById('spOut')?.addEventListener('click', () => setSpread(state.spread - 0.25));
+    document.getElementById('spVal')?.addEventListener('click', () => setSpread(1.0));
   }
 
   /* Browser History (location.hash + hashchange), ⌘K & Keyboard */
@@ -1386,10 +1456,7 @@
     }
     else if (k === '[') { state.railCollapsed = !state.railCollapsed; renderChrome(); }
     else if (k === ']') { state.inspCollapsed = !state.inspCollapsed; renderChrome(); }
-    else if (k === 'f') {
-      if (state.view === 'ontology' && hasCustomLayout && !state.selectedId) { ensureObsidianLayout(true); renderStage(true); }
-      else fitCanvasToWorld(Boolean(state.selectedId));
-    }
+    else if (k === 'f') fitCanvasToWorld(Boolean(state.selectedId));
     else if (k === 't') toggleFlowTrace();
     else if (k === 'j' || k === 'k') {
       const pool = visibleGraphNodes(); if (!pool.length) return;
