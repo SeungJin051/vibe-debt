@@ -46,7 +46,7 @@ const STACK_MANIFESTS = {
 };
 
 const CODE_EXTENSIONS = new Set([
-  '.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs',
+  '.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs', '.vue', '.svelte',
   '.py', '.go', '.rs', '.java', '.kt', '.rb', '.php',
 ]);
 
@@ -164,18 +164,25 @@ function readSafeSnippet(repoRoot, rel, maxBytes = 80000) {
   }
 }
 
-function inferLayerFromDir(dir, files = []) {
-  const lower = `${dir} ${files.slice(0, 6).join(' ')}`.toLowerCase();
-  if (/(^|\/|_|-)(fe|frontend|web|client|ui|components|pages|views|hooks|stores|styles)(\/|_| |-|$)/.test(lower)) {
-    return 'fe';
-  }
-  if (/(^|\/|_|-)(gateway|boundary|routes?|controllers?|handlers?|rpc|graphql|api|proxy|middleware|edge)(\/|_| |-|$)/.test(lower)) {
+function inferLayerFromDir(dir, files = [], isFrontendRepo = false) {
+  const lower = `${dir} ${files.slice(0, 8).join(' ')}`.toLowerCase();
+  const hasUiFiles = files.some((f) => /\.(tsx|jsx|vue|svelte|css|scss)$/i.test(f));
+  if (/(^|\/|_|-)(gateway|boundary|routes?|controllers?|handlers?|rpc|graphql|api|proxy|middleware|edge|auth|manifest|client)(\/|_| |-|$)/.test(lower) && !hasUiFiles) {
     return 'boundary';
   }
   if (/(^|\/|_|-)(infra|deploy|k8s|terraform|docker|migrations?|prisma|drizzle|schema|db|database)(\/|_| |-|$)/.test(lower)) {
     return 'infra';
   }
-  return 'be';
+  if (
+    hasUiFiles ||
+    /(^|\/|_|-)(fe|frontend|web|ui|components|pages|views|hooks|stores|styles|widgets|console|shell|router|features|screens|layouts|dialogs|modals|panels|editor|canvas|builder|dashboard|menu|nav|theme)(\/|_| |-|$)/.test(lower)
+  ) {
+    return 'fe';
+  }
+  if (/(^|\/|_|-)(gateway|boundary|routes?|controllers?|handlers?|rpc|graphql|api|proxy|middleware|edge)(\/|_| |-|$)/.test(lower)) {
+    return 'boundary';
+  }
+  return isFrontendRepo ? 'fe' : 'be';
 }
 
 function clusterKeyForFile(rel) {
@@ -349,6 +356,16 @@ function extractModuleClustersAndRoutes(repoRoot, allFiles, maxModules = 16) {
   const fileToSlug = new Map();
   const dirToSlug = new Map();
 
+  // Detect frontend-only/frontend-heavy repos so UI modules don't fall back to 'be'.
+  const uiFileCount = codeFiles.filter((f) => /\.(tsx|jsx|vue|svelte)$/i.test(f)).length;
+  const hasBackendLang = allFiles.some((f) => /\.(go|rs|py|java|kt|rb|php)$/i.test(f));
+  let hasFrontendFramework = false;
+  const rootPkg = readSafeSnippet(repoRoot, 'package.json', 16000);
+  if (rootPkg && /"(react|vue|svelte|next|nuxt|vite|@angular\/core|solid-js)"/i.test(rootPkg)) {
+    hasFrontendFramework = true;
+  }
+  const isFrontendRepo = !hasBackendLang && (hasFrontendFramework || uiFileCount >= Math.max(2, codeFiles.length * 0.25));
+
   for (const [dir, files] of [...rawGroups.entries()].sort((a, b) => b[1].length - a[1].length || a[0].localeCompare(b[0]))) {
     let baseSlug = sanitizeSlug(dir.replace(/^(src|lib|app|internal|pkg)\//i, '').replace(/\//g, '-')) || 'core';
     if (baseSlug.length < 2) baseSlug = `mod-${baseSlug}`;
@@ -363,7 +380,7 @@ function extractModuleClustersAndRoutes(repoRoot, allFiles, maxModules = 16) {
     const cluster = {
       slug,
       dir,
-      layer: inferLayerFromDir(dir, files),
+      layer: inferLayerFromDir(dir, files, isFrontendRepo),
       fileCount: files.length,
       files: files.slice(0, 12),
       allFiles: files,

@@ -35,9 +35,10 @@ function buildSchemaNote(schema, allModules, language) {
         })
       : [`| \`(detected-schema)\` | \`id\` | See \`${schema.sourceFiles[0] || 'schema'}\` | — |`];
 
-  const dbModules = allModules
+  const matchedDbModules = allModules
     .filter((m) => /(db|data|store|repo|model|prisma|drizzle|sql|auth|api|be)/i.test(`${m.slug} ${m.dir}`))
     .slice(0, 4);
+  const dbModules = matchedDbModules.length > 0 ? matchedDbModules : allModules.slice(0, 2);
 
   const lines = [
     isKo ? '## 동작 요약 (How It Works)' : '## How It Works',
@@ -76,7 +77,7 @@ function buildSchemaNote(schema, allModules, language) {
   };
 }
 
-function buildPipelineNote(pipe, infraNotes, language) {
+function buildPipelineNote(pipe, infraNotes, allModules, language) {
   const isKo = language === 'ko';
   const stageRows =
     pipe.stages.length > 0
@@ -97,13 +98,17 @@ function buildPipelineNote(pipe, infraNotes, language) {
     ...stageRows,
   ];
 
-  if (infraNotes.length > 0) {
+  const pipeTargets = infraNotes.length > 0 ? [infraNotes[0]] : allModules.slice(0, 1);
+  if (pipeTargets.length > 0) {
     lines.push(
       '',
       '## Connection Contracts',
       '| Target | Contract / Purpose | Failure Mode | Anchor |',
       '|---|---|---|---|',
-      `| [[${infraNotes[0].slug}]] | ${isKo ? '빌드/검증 완료 후 런타임 인프라로 배포 연동' : 'Deploys validated build artifacts to runtime infrastructure'} | ${isKo ? '시크릿/권한 만료 또는 헬스체크 실패 시 배포 중단' : 'Deploy aborts on expired credentials or failed health checks'} | \`${pipe.sourceFiles[0]}\` |`
+      ...pipeTargets.map(
+        (target) =>
+          `| [[${target.slug}]] | ${isKo ? '빌드/테스트 통과 후 대상 런타임·애플리케이션 배포 연동' : 'Builds, validates, and delivers target runtime/application artifacts'} | ${isKo ? '시크릿/권한 만료 또는 빌드·헬스체크 실패 시 배포 중단' : 'Deploy aborts on expired credentials or failed build/health checks'} | \`${pipe.sourceFiles[0]}\` |`
+      )
     );
   }
 
@@ -304,7 +309,7 @@ export function bootstrapAtlas({
     buildInfraNote(inf, schemaNotes, ctx.language)
   );
   const pipelineNotes = scan.extractedPipelines.map((pp) =>
-    buildPipelineNote(pp, infraNotes, ctx.language)
+    buildPipelineNote(pp, infraNotes, scan.moduleClusters, ctx.language)
   );
   const moduleNotes = scan.moduleClusters.map((cluster) =>
     buildModuleNote(cluster, scan.routes, validModuleSlugs, ctx.language)

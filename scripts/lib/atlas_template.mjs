@@ -223,55 +223,53 @@ export function renderAtlasHtml(dataset) {
   .region-guide-line { stroke: rgba(255,255,255,0.032); stroke-dasharray: 3 5; stroke-width: 1; }
   .region-guide-lbl { fill: rgba(255,255,255,0.16); font-family: var(--font-mono); font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; pointer-events: none; }
 
-  /* Hit target + visual Obsidian edge */
-  .obs-edge-hit { fill: none; stroke: transparent; stroke-width: 12; cursor: pointer; pointer-events: stroke; }
+  /* Hit target + visual directional Ontology edge */
+  .obs-edge-hit { fill: none; stroke: transparent; stroke-width: 14; cursor: pointer; pointer-events: stroke; }
   .obs-edge {
-    fill: none; stroke: rgba(255, 255, 255, 0.12); stroke-width: 1.05;
+    fill: none; stroke: rgba(212, 212, 216, 0.28); stroke-width: 1.25;
     transition: opacity 0.14s ease-out, stroke 0.14s ease-out;
     pointer-events: none;
   }
   .obs-edge.hidden-calm { opacity: 0; }
-  .obs-edge.dim { opacity: 0.035; }
-  .obs-edge.hi-in { stroke: var(--wire-in); stroke-width: 1.6; opacity: 0.9; }
-  .obs-edge.hi-out { stroke: var(--wire-out); stroke-width: 1.6; opacity: 0.92; }
+  .obs-edge.dim { opacity: 0.06; }
+  .obs-edge.hi-in { stroke: var(--wire-in); stroke-width: 1.75; opacity: 0.94; }
+  .obs-edge.hi-out { stroke: var(--wire-out); stroke-width: 1.75; opacity: 0.96; }
   .obs-edge.hi-edge-sel { stroke: #f4f4f5; stroke-width: 2.3; opacity: 1; }
-  .obs-edge.hi-flow { stroke: rgba(244, 244, 245, 0.36); stroke-width: 1.5; opacity: 1; }
+  .obs-edge.hi-flow { stroke: rgba(228, 228, 231, 0.42); stroke-width: 1.5; opacity: 1; }
   .obs-edge.trace-now { stroke: #f4f4f5; stroke-width: 2.3; opacity: 1; }
 
-  /* Obsidian Circular Nodes */
+  /* Hybrid Compact Pill Nodes (Linear × Ontology) */
   .obs-node { cursor: pointer; transition: opacity 0.14s ease-out; }
-  .obs-node.dim { opacity: 0.12; }
-  .obs-node:hover .obs-core { filter: brightness(1.22); }
+  .obs-node.dim { opacity: 0.16; }
+  .obs-node:hover .obs-core { filter: brightness(1.18); }
   .obs-node.dragging { cursor: grabbing; }
 
-  .obs-ring-sel { fill: none; stroke: #f4f4f5; stroke-width: 1.45; opacity: 0; pointer-events: none; transition: opacity 0.12s ease; }
+  .obs-core { transition: filter 0.12s ease, stroke 0.12s ease; }
+  .obs-ring-sel { fill: none; stroke: #818cf8; stroke-width: 1.6; opacity: 0; pointer-events: none; transition: opacity 0.12s ease; }
   .obs-node.selected .obs-ring-sel,
-  .obs-node.trace-active .obs-ring-sel { opacity: 0.95; }
+  .obs-node.trace-active .obs-ring-sel { opacity: 1; }
 
-  .obs-ring-stale { fill: none; stroke: var(--stale); stroke-width: 1.3; stroke-dasharray: 2.8 2.2; pointer-events: none; opacity: 0.92; }
-  .obs-ring-guard { fill: none; stroke: var(--guard); stroke-width: 1.1; pointer-events: none; opacity: 0.72; }
+  .obs-ring-guard { fill: none; stroke: var(--guard); stroke-width: 1.1; pointer-events: none; opacity: 0.65; }
 
   .obs-lbl {
-    fill: #c8cbd2; font-size: 12px; font-weight: 450; text-anchor: middle;
-    pointer-events: none; paint-order: stroke; stroke: #08080a; stroke-width: 4px; stroke-linejoin: round;
-    transition: opacity 0.14s ease-out, fill 0.12s ease;
+    fill: #d4d4d8; font-size: 12px; font-weight: 500; text-anchor: start;
+    pointer-events: none; transition: fill 0.12s ease;
   }
-  .obs-node:hover .obs-lbl { fill: #ffffff; opacity: 1 !important; }
+  .obs-node:hover .obs-lbl { fill: #ffffff; }
   .obs-node.selected .obs-lbl,
-  .obs-node.trace-active .obs-lbl { fill: #ffffff; font-weight: 600; opacity: 1 !important; }
-  .obs-node.neighbor .obs-lbl { fill: #e4e4e7; opacity: 1 !important; }
-  .obs-node.dim .obs-lbl { opacity: 0.18; }
+  .obs-node.trace-active .obs-lbl { fill: #ffffff; font-weight: 600; }
+  .obs-node.neighbor .obs-lbl { fill: #f4f4f5; }
+  .obs-node.verified .obs-lbl { fill: #f4f4f5; }
 
   .obs-sub {
     fill: var(--ink-3); font-family: var(--font-mono); font-size: 11px; text-anchor: middle;
     pointer-events: none; paint-order: stroke; stroke: #08080a; stroke-width: 3.5px;
   }
-  .canvas-wrap.zoom-far .obs-node.minor:not(.selected):not(.neighbor):not(:hover) .obs-lbl { opacity: 0; }
 
   .canvas-legend {
     position: absolute; top: 10px; left: 10px; z-index: 12;
     display: flex; align-items: center; gap: 11px; padding: 4px 9px;
-    background: rgba(14, 15, 18, 0.86); border: 1px solid var(--border);
+    background: rgba(14, 15, 18, 0.88); border: 1px solid var(--border);
     border-radius: 6px; font-size: 11.5px; color: var(--ink-3); pointer-events: none;
   }
   .leg-item { display: inline-flex; align-items: center; gap: 5px; }
@@ -795,7 +793,72 @@ export function renderAtlasHtml(dataset) {
 
   applyDataset(DATA);
 
-  const nodeRadius = (n) => Math.round((5.5 + Math.min(8.5, Math.sqrt(n._degree || 0) * 2.35)) * 10) / 10;
+  const nodeBoxCache = new Map();
+  function wrapNodeTitle(rawTitle) {
+    const clean = String(rawTitle || '').replace(/^(Flow|Module|Infra|Schema|Pipeline):\s*/i, '').trim() || 'Untitled';
+    const visLen = (s) => {
+      let n = 0;
+      for (const ch of s) n += /[\u3000-\u9fff\uac00-\ud7af]/.test(ch) ? 1.75 : 1;
+      return n;
+    };
+    if (visLen(clean) <= 24) return [clean];
+    const words = clean.split(/\s+/);
+    if (words.length >= 2) {
+      let l1 = '', l2 = '';
+      for (const w of words) {
+        if (!l1 || visLen(l1 + ' ' + w) <= 22) l1 = l1 ? l1 + ' ' + w : w;
+        else l2 = l2 ? l2 + ' ' + w : w;
+      }
+      if (l2) {
+        if (visLen(l2) > 24) l2 = l2.slice(0, 22) + '…';
+        return [l1, l2];
+      }
+    }
+    return [clean.slice(0, 22), clean.slice(22, 42) + (clean.length > 42 ? '…' : '')];
+  }
+
+  function measureNodeBox(n) {
+    if (!n) return { w: 150, h: 32, rx: 7, lines: [''] };
+    const cached = nodeBoxCache.get(n.id);
+    if (cached && cached._title === n.title && cached._type === n.type) return cached;
+    const lines = wrapNodeTitle(n.title);
+    const visLen = (s) => {
+      let cnt = 0;
+      for (const ch of s) cnt += /[\u3000-\u9fff\uac00-\ud7af]/.test(ch) ? 12.2 : 7.1;
+      return cnt;
+    };
+    const maxW = Math.max(...lines.map(visLen), 56);
+    const hasRightGlyph = n.type !== 'module';
+    const w = Math.round(Math.max(124, Math.min(234, maxW + (hasRightGlyph ? 54 : 40))));
+    const h = lines.length > 1 ? 46 : 32;
+    const rx = (n.type === 'flow' || n.type === 'concept') ? Math.round(h / 2) : 7;
+    const box = { w, h, rx, lines, _title: n.title, _type: n.type };
+    nodeBoxCache.set(n.id, box);
+    return box;
+  }
+
+  let activeLaneGuides = [];
+  function computeDynamicLanes(mapNodes) {
+    const laneOrder = ['fe', 'boundary', 'be', 'infra'];
+    const present = laneOrder.filter((id) => mapNodes.some((n) => n._layer === id));
+    const laneX = {};
+    if (present.length >= 2) {
+      const spacing = present.length === 2 ? 420 : present.length === 3 ? 340 : 300;
+      const startX = 180;
+      activeLaneGuides = present.map((id, idx) => {
+        const meta = LANES.find((l) => l.id === id) || { id, ko: id, en: id };
+        const x = startX + idx * spacing;
+        laneX[id] = x;
+        return { ...meta, x };
+      });
+      laneX.concept = startX + ((present.length - 1) * spacing) / 2;
+    } else {
+      // Single-layer or homogeneous repo: pure organic ontology layout without forced lane headers
+      activeLaneGuides = [];
+      for (const id of ['fe', 'boundary', 'be', 'infra', 'concept']) laneX[id] = 520;
+    }
+    return laneX;
+  }
 
   function visibleGraphNodes() {
     let list = (DATA.nodes || []).filter((n) => n.type !== 'architecture' && state.enabledTypes.has(n.type));
@@ -814,10 +877,10 @@ export function renderAtlasHtml(dataset) {
   }
 
   /* =====================================================================
-     3. OBSIDIAN DETERMINISTIC FORCE-DIRECTED LAYOUT + LOCALSTORAGE
+     3. ONTOLOGY DETERMINISTIC BOX-AWARE FORCE LAYOUT + LOCALSTORAGE
      ===================================================================== */
   function posStorageKey() {
-    return 'vibedebt-obs-pos-v7:' + (DATA.repoSlug || 'default');
+    return 'vibedebt-obs-pos-v71:' + (DATA.repoSlug || 'default');
   }
   function loadSavedPositions() {
     try {
@@ -848,22 +911,43 @@ export function renderAtlasHtml(dataset) {
   function ensureObsidianLayout(forceReset = false) {
     const mapNodes = (DATA.nodes || []).filter((n) => n.type !== 'architecture');
     if (mapNodes.length === 0) return;
+    const laneX = computeDynamicLanes(mapNodes);
     if (!forceReset && mapNodes.every((n) => obsPos.has(n.id))) return;
     if (forceReset) {
       obsPos.clear();
       try { localStorage.removeItem(posStorageKey()); } catch {}
     }
 
-    const rng = seededRand(4207 + mapNodes.length);
-    const laneX = Object.fromEntries(LANES.map((l) => [l.id, l.xBias]));
+    const rng = seededRand(4211 + mapNodes.length);
+    const perLane = new Map();
+    for (const n of mapNodes) {
+      const k = activeLaneGuides.length >= 2 ? n._layer : (n.type === 'flow' ? 'flow' : n.type === 'module' ? 'module' : 'other');
+      if (!perLane.has(k)) perLane.set(k, []);
+      perLane.get(k).push(n);
+    }
+
+    const totalH = Math.max(460, Math.min(920, mapNodes.length * 46));
     const sim = mapNodes.map((n) => {
       const existing = !forceReset ? obsPos.get(n.id) : null;
-      const bx = laneX[n._layer] ?? 550;
-      const by = n._layer === 'concept' ? 660 : 330;
+      const box = measureNodeBox(n);
+      const bucketKey = activeLaneGuides.length >= 2 ? n._layer : (n.type === 'flow' ? 'flow' : n.type === 'module' ? 'module' : 'other');
+      const bucket = perLane.get(bucketKey) || [n];
+      const bIdx = bucket.indexOf(n);
+      const ySpread = bucket.length > 1 ? 80 + (bIdx / (bucket.length - 1)) * (totalH - 120) : totalH / 2;
+
+      let bx = laneX[n._layer] ?? 520;
+      if (activeLaneGuides.length < 2) {
+        // Organic ontology ring/flow distribution when repo is single-layer
+        bx = n.type === 'flow' ? 220 : (n.type === 'infra' || n.type === 'schema' || n.type === 'pipeline') ? 860 : 540 + (rng() - 0.5) * 260;
+      }
+      const by = n._layer === 'concept' ? totalH + 60 : ySpread;
+
       return {
         id: n.id,
-        x: existing ? existing.x : bx + (rng() - 0.5) * 180,
-        y: existing ? existing.y : by + (rng() - 0.5) * 320,
+        w: box.w,
+        h: box.h,
+        x: existing ? existing.x : bx + (rng() - 0.5) * 90,
+        y: existing ? existing.y : by + (rng() - 0.5) * 40,
         vx: 0, vy: 0,
         targetX: bx,
         targetY: by,
@@ -872,26 +956,37 @@ export function renderAtlasHtml(dataset) {
     });
     const simMap = new Map(sim.map((s) => [s.id, s]));
 
-    for (let iter = 0; iter < 190; iter += 1) {
-      const alpha = 1 - iter / 210;
+    for (let iter = 0; iter < 220; iter += 1) {
+      const alpha = 1 - iter / 240;
       for (let i = 0; i < sim.length; i += 1) {
         const a = sim[i];
         for (let j = i + 1; j < sim.length; j += 1) {
           const b = sim[j];
           let dx = b.x - a.x, dy = b.y - a.y;
           let d2 = dx * dx + dy * dy;
-          if (d2 < 1) { dx = 0.5; dy = 0.5; d2 = 0.5; }
+          if (d2 < 1) { dx = 0.7; dy = 0.7; d2 = 1; }
           const d = Math.sqrt(d2);
-          const rep = (4600 / d2) * alpha;
+          // Broad ontology repulsion so graph breathes vertically and horizontally
+          const rep = (14500 / d2) * alpha;
           const fx = (dx / d) * rep, fy = (dy / d) * rep;
           if (!a.pinned) { a.vx -= fx; a.vy -= fy; }
           if (!b.pinned) { b.vx += fx; b.vy += fy; }
-          const minDx = 112, minDy = 54;
+
+          // Strict AABB box collision avoidance (zero overlapping pills or labels)
+          const minDx = (a.w + b.w) * 0.5 + 34;
+          const minDy = (a.h + b.h) * 0.5 + 32;
           if (Math.abs(dx) < minDx && Math.abs(dy) < minDy) {
-            const px = (minDx - Math.abs(dx)) * 0.08 * (dx >= 0 ? 1 : -1);
-            const py = (minDy - Math.abs(dy)) * 0.14 * (dy >= 0 ? 1 : -1);
-            if (!a.pinned) { a.vx -= px; a.vy -= py; }
-            if (!b.pinned) { b.vx += px; b.vy += py; }
+            const ox = minDx - Math.abs(dx);
+            const oy = minDy - Math.abs(dy);
+            if (oy <= ox) {
+              const py = oy * 0.24 * (dy >= 0 ? 1 : -1);
+              if (!a.pinned) a.vy -= py;
+              if (!b.pinned) b.vy += py;
+            } else {
+              const px = ox * 0.18 * (dx >= 0 ? 1 : -1);
+              if (!a.pinned) a.vx -= px;
+              if (!b.pinned) b.vx += px;
+            }
           }
         }
       }
@@ -900,15 +995,17 @@ export function renderAtlasHtml(dataset) {
         if (!a || !b) continue;
         const dx = b.x - a.x, dy = b.y - a.y;
         const d = Math.sqrt(dx * dx + dy * dy) || 1;
-        const k = (d - 135) * 0.016 * alpha;
+        const ideal = Math.max(210, (a.w + b.w) * 0.52 + 78);
+        const k = (d - ideal) * 0.015 * alpha;
         const fx = (dx / d) * k, fy = (dy / d) * k;
         if (!a.pinned) { a.vx += fx; a.vy += fy; }
         if (!b.pinned) { b.vx -= fx; b.vy -= fy; }
       }
       for (const s of sim) {
         if (s.pinned) continue;
-        s.vx += (s.targetX - s.x) * 0.022 * alpha;
-        s.vy += (s.targetY - s.y) * 0.008 * alpha;
+        const xPull = activeLaneGuides.length >= 2 ? 0.022 : 0.011;
+        s.vx += (s.targetX - s.x) * xPull * alpha;
+        s.vy += (s.targetY - s.y) * 0.004 * alpha;
         s.vx *= 0.78; s.vy *= 0.78;
         s.x += s.vx; s.y += s.vy;
       }
@@ -950,8 +1047,15 @@ export function renderAtlasHtml(dataset) {
     }
 
     flowPos.clear();
-    const gap = 175;
-    steps.forEach((st, idx) => flowPos.set(st.node.id, { x: 110 + idx * gap, y: 200 }));
+    let curX = 130;
+    steps.forEach((st, idx) => {
+      const box = measureNodeBox(st.node);
+      if (idx > 0) {
+        const prevBox = measureNodeBox(steps[idx - 1].node);
+        curX += prevBox.w * 0.5 + box.w * 0.5 + 78;
+      }
+      flowPos.set(st.node.id, { x: curX, y: 210 });
+    });
     const pipeEdges = [];
     for (let i = 0; i < steps.length - 1; i += 1) {
       const a = steps[i].node.id, b = steps[i + 1].node.id;
@@ -1295,15 +1399,104 @@ export function renderAtlasHtml(dataset) {
     else if (state.view === 'docs') renderDocsReader(stage);
   }
 
-  function circleEdgeLine(ax, ay, ar, bx, by, br) {
+  function rectEdgeLine(ax, ay, boxA, bx, by, boxB) {
     const dx = bx - ax, dy = by - ay;
-    const d = Math.hypot(dx, dy) || 1;
+    const d = Math.hypot(dx, dy);
+    if (d < 1) return { x1: ax, y1: ay, x2: bx, y2: by };
+    const hwA = (boxA?.w || 140) * 0.5 + 2, hhA = (boxA?.h || 32) * 0.5 + 2;
+    const hwB = (boxB?.w || 140) * 0.5 + 7, hhB = (boxB?.h || 32) * 0.5 + 7;
+    const sA = Math.max(Math.abs(dx) / hwA, Math.abs(dy) / hhA) || 1;
+    const sB = Math.max(Math.abs(dx) / hwB, Math.abs(dy) / hhB) || 1;
+    const tA = 1 / sA, tB = 1 / sB;
+    if (tA + tB >= 0.92) {
+      return { x1: ax + dx * 0.2, y1: ay + dy * 0.2, x2: bx - dx * 0.2, y2: by - dy * 0.2 };
+    }
     return {
-      x1: ax + (dx / d) * (ar + 2),
-      y1: ay + (dy / d) * (ar + 2),
-      x2: bx - (dx / d) * (br + 5),
-      y2: by - (dy / d) * (br + 5),
+      x1: ax + dx * tA,
+      y1: ay + dy * tA,
+      x2: bx - dx * tB,
+      y2: by - dy * tB,
     };
+  }
+
+  function miniTypeGlyphSvg(type, x, col) {
+    if (type === 'flow') {
+      return '<path d="M ' + x + ' -4.2 L ' + (x + 4.2) + ' 0 L ' + x + ' 4.2 L ' + (x - 4.2) + ' 0 Z" fill="none" stroke="' + col + '" stroke-width="1.25" opacity="0.72" />';
+    }
+    if (type === 'schema') {
+      return '<g transform="translate(' + x + ',0)" fill="none" stroke="' + col + '" stroke-width="1.15" opacity="0.72">' +
+        '<ellipse cx="0" cy="-3.2" rx="4.2" ry="1.6" />' +
+        '<path d="M -4.2 -3.2 v 6.4 c 0 0.9 1.9 1.6 4.2 1.6 s 4.2 -0.7 4.2 -1.6 v -6.4" /></g>';
+    }
+    if (type === 'pipeline') {
+      return '<polygon points="' + x + ',-4.4 ' + (x + 3.8) + ',-2.2 ' + (x + 3.8) + ',2.2 ' + x + ',4.4 ' + (x - 3.8) + ',2.2 ' + (x - 3.8) + ',-2.2" fill="none" stroke="' + col + '" stroke-width="1.2" opacity="0.72" />';
+    }
+    if (type === 'infra') {
+      return '<g transform="translate(' + (x - 4) + ',-4)" fill="none" stroke="' + col + '" stroke-width="1.15" opacity="0.72">' +
+        '<rect x="0" y="0" width="8" height="3.2" rx="0.8" /><rect x="0" y="4.8" width="8" height="3.2" rx="0.8" /></g>';
+    }
+    if (type === 'concept') {
+      return '<circle cx="' + x + '" cy="0" r="3.4" fill="none" stroke="' + col + '" stroke-width="1.15" stroke-dasharray="1.8 1.6" opacity="0.65" />';
+    }
+    return '';
+  }
+
+  function pillNodeStyle(n) {
+    const col = typeColor(n.type);
+    const fillMap = {
+      flow: '#131522',
+      module: '#111217',
+      schema: '#0f161b',
+      pipeline: '#0f1714',
+      infra: '#181510',
+      concept: '#101114',
+    };
+    const strokeMap = {
+      flow: 'rgba(165, 180, 252, 0.44)',
+      module: n.status === 'verified' ? 'rgba(228, 228, 231, 0.28)' : 'rgba(255, 255, 255, 0.16)',
+      schema: 'rgba(103, 232, 249, 0.36)',
+      pipeline: 'rgba(110, 231, 183, 0.36)',
+      infra: 'rgba(252, 211, 77, 0.34)',
+      concept: 'rgba(161, 161, 170, 0.3)',
+    };
+    const isDashed = n.stale || n.type === 'schema' || n.type === 'pipeline' || n.type === 'infra' || n.type === 'concept';
+    return {
+      col,
+      fill: fillMap[n.type] || '#111217',
+      stroke: n.stale ? 'var(--stale)' : (strokeMap[n.type] || 'rgba(255,255,255,0.16)'),
+      dash: n.stale ? '4 2.4' : isDashed ? '3 2.2' : '',
+    };
+  }
+
+  function renderPillNodeInner(n, box) {
+    const { col, fill, stroke, dash } = pillNodeStyle(n);
+    const hw = box.w / 2, hh = box.h / 2;
+    const isVer = n.status === 'verified';
+    const dotX = -hw + 14.5;
+    const textX = -hw + 25.5;
+    const glyphX = hw - 13.5;
+
+    const statusMark = n.stale
+      ? '<circle cx="' + dotX.toFixed(1) + '" cy="0" r="4.3" fill="#09090b" stroke="var(--stale)" stroke-width="1.5" stroke-dasharray="2.1 1.6" />'
+      : isVer
+        ? '<circle cx="' + dotX.toFixed(1) + '" cy="0" r="4.2" fill="' + col + '" />'
+        : '<circle cx="' + dotX.toFixed(1) + '" cy="0" r="4.2" fill="#09090b" stroke="' + col + '" stroke-width="1.65" />';
+
+    const labelSvg = box.lines.length === 1
+      ? '<text class="obs-lbl" x="' + textX.toFixed(1) + '" y="4">' + esc(box.lines[0]) + '</text>'
+      : '<text class="obs-lbl" x="' + textX.toFixed(1) + '" y="-3">' + esc(box.lines[0]) + '</text>' +
+        '<text class="obs-lbl" x="' + textX.toFixed(1) + '" y="12.5">' + esc(box.lines[1]) + '</text>';
+
+    return (
+      (!n.stale && (n.guardrails || []).length
+        ? '<rect class="obs-ring-guard" x="' + (-hw - 2.5).toFixed(1) + '" y="' + (-hh - 2.5).toFixed(1) + '" width="' + (box.w + 5) + '" height="' + (box.h + 5) + '" rx="' + (box.rx + 2) + '" />'
+        : '') +
+      '<rect class="obs-ring-sel" x="' + (-hw - 3.5).toFixed(1) + '" y="' + (-hh - 3.5).toFixed(1) + '" width="' + (box.w + 7) + '" height="' + (box.h + 7) + '" rx="' + (box.rx + 3) + '" />' +
+      '<rect class="obs-core" x="' + (-hw).toFixed(1) + '" y="' + (-hh).toFixed(1) + '" width="' + box.w + '" height="' + box.h + '" rx="' + box.rx + '" fill="' + fill + '" stroke="' + stroke + '" stroke-width="' + (n.stale ? 1.45 : 1.15) + '"' + (dash ? ' stroke-dasharray="' + dash + '"' : '') + ' />' +
+      statusMark +
+      labelSvg +
+      miniTypeGlyphSvg(n.type, Number(glyphX.toFixed(1)), col)
+    );
   }
 
   function renderObsidianGraph(stage, refit) {
@@ -1321,6 +1514,14 @@ export function renderAtlasHtml(dataset) {
       inN.add(selEdge.source); outN.add(selEdge.target);
     }
 
+    // Dynamic vertical guide bounds based on actual visible nodes
+    let minY = 60, maxY = 520;
+    if (visNodes.length > 0) {
+      const ys = visNodes.map((n) => obsPos.get(n.id)?.y ?? 200);
+      minY = Math.min(...ys) - 46;
+      maxY = Math.max(...ys) + 52;
+    }
+
     stage.innerHTML =
       '<div class="subbar">' +
         '<div class="subbar-g">' +
@@ -1334,7 +1535,7 @@ export function renderAtlasHtml(dataset) {
           '<button class="chip ' + (state.isolateMode ? 'active' : '') + '" id="isoBtn">' + esc(t('isolate')) + '</button>' +
         '</div>' +
       '</div>' +
-      '<div class="canvas-wrap ' + (cam.scale < 0.72 ? 'zoom-far' : '') + '" id="canvasWrap">' +
+      '<div class="canvas-wrap" id="canvasWrap">' +
         '<div class="canvas-legend">' +
           '<span class="leg-item"><span class="leg-solid"></span>' + esc(t('legSolid')) + '</span>' +
           '<span class="leg-item"><span class="leg-hollow"></span>' + esc(t('legHollow')) + '</span>' +
@@ -1342,14 +1543,15 @@ export function renderAtlasHtml(dataset) {
         '</div>' +
         '<svg class="onto-svg" id="ontoSvg">' +
           '<defs>' +
-            '<marker id="arrIn" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="5.5" markerHeight="5.5" orient="auto"><path d="M 0 1 L 7 4 L 0 7 z" fill="#93c5fd" /></marker>' +
-            '<marker id="arrOut" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="5.5" markerHeight="5.5" orient="auto"><path d="M 0 1 L 7 4 L 0 7 z" fill="#f4f4f5" /></marker>' +
+            '<marker id="arrBase" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="5" markerHeight="5" orient="auto"><path d="M 0 1 L 7 4 L 0 7 z" fill="rgba(212,212,216,0.42)" /></marker>' +
+            '<marker id="arrIn" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="5.8" markerHeight="5.8" orient="auto"><path d="M 0 1 L 7 4 L 0 7 z" fill="#93c5fd" /></marker>' +
+            '<marker id="arrOut" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="5.8" markerHeight="5.8" orient="auto"><path d="M 0 1 L 7 4 L 0 7 z" fill="#f4f4f5" /></marker>' +
           '</defs>' +
           '<g id="ontoWorld" transform="translate(' + cam.x + ',' + cam.y + ') scale(' + cam.scale + ')">' +
             '<g id="guidesLayer">' +
-              LANES.filter((l) => l.id !== 'concept').map((l) =>
-                '<line class="region-guide-line" x1="' + l.xBias + '" y1="30" x2="' + l.xBias + '" y2="620" />' +
-                '<text class="region-guide-lbl" x="' + l.xBias + '" y="18" text-anchor="middle">' + esc(l[state.lang]) + '</text>'
+              activeLaneGuides.map((l) =>
+                '<line class="region-guide-line" x1="' + l.x + '" y1="' + Math.round(minY) + '" x2="' + l.x + '" y2="' + Math.round(maxY) + '" />' +
+                '<text class="region-guide-lbl" x="' + l.x + '" y="' + Math.round(minY - 12) + '" text-anchor="middle">' + esc(l[state.lang]) + '</text>'
               ).join('') +
             '</g>' +
             '<g id="edgesLayer">' +
@@ -1357,16 +1559,16 @@ export function renderAtlasHtml(dataset) {
                 const a = obsPos.get(e.source), b = obsPos.get(e.target);
                 const na = nodeById.get(e.source), nb = nodeById.get(e.target);
                 if (!a || !b) return '';
-                const seg = circleEdgeLine(a.x, a.y, nodeRadius(na), b.x, b.y, nodeRadius(nb));
+                const seg = rectEdgeLine(a.x, a.y, measureNodeBox(na), b.x, b.y, measureNodeBox(nb));
                 let cls = state.edgeMode === 'selected' ? 'hidden-calm' : '';
-                let marker = '';
+                let marker = state.edgeMode === 'selected' ? '' : 'marker-end="url(#arrBase)"';
                 if (selEdge) {
                   if (e.key === selEdge.key) { cls = 'hi-edge-sel'; marker = 'marker-end="url(#arrOut)"'; }
-                  else cls = state.edgeMode === 'selected' ? 'hidden-calm' : 'dim';
+                  else { cls = state.edgeMode === 'selected' ? 'hidden-calm' : 'dim'; marker = ''; }
                 } else if (selId) {
                   if (e.target === selId) { cls = 'hi-in'; marker = 'marker-end="url(#arrIn)"'; }
                   else if (e.source === selId) { cls = 'hi-out'; marker = 'marker-end="url(#arrOut)"'; }
-                  else cls = state.edgeMode === 'selected' ? 'hidden-calm' : 'dim';
+                  else { cls = state.edgeMode === 'selected' ? 'hidden-calm' : 'dim'; marker = ''; }
                 }
                 return '<g class="obs-edge-g" data-ekey="' + esc(e.key) + '" data-src="' + esc(e.source) + '" data-tgt="' + esc(e.target) + '" data-contract="' + esc(e.contract) + '">' +
                   '<line class="obs-edge-hit" x1="' + seg.x1.toFixed(1) + '" y1="' + seg.y1.toFixed(1) + '" x2="' + seg.x2.toFixed(1) + '" y2="' + seg.y2.toFixed(1) + '" />' +
@@ -1378,22 +1580,14 @@ export function renderAtlasHtml(dataset) {
               visNodes.map((n) => {
                 const p = obsPos.get(n.id);
                 if (!p) return '';
-                const r = nodeRadius(n);
-                const col = typeColor(n.type);
+                const box = measureNodeBox(n);
                 const isVer = n.status === 'verified';
                 const isSel = n.id === selId;
                 const isNbr = inN.has(n.id) || outN.has(n.id);
                 const hasFocus = Boolean(selId || selEdge);
                 const isDim = hasFocus && !isSel && !isNbr;
-                const isMinor = visNodes.length > 16 && n.type !== 'flow' && !n.stale && (n._degree || 0) < 4;
-                const cleanTitle = n.title.replace(/^(Flow|Module|Infra|Schema|Pipeline):\s*/i, '');
-                const shortLbl = cleanTitle.length > 26 ? cleanTitle.slice(0, 25) + '…' : cleanTitle;
-                return '<g class="obs-node ' + (isSel ? 'selected ' : '') + (isNbr ? 'neighbor ' : '') + (isDim ? 'dim ' : '') + (isMinor ? 'minor' : '') + '" data-nid="' + esc(n.id) + '" transform="translate(' + p.x.toFixed(1) + ',' + p.y.toFixed(1) + ')">' +
-                  (n.stale ? '<circle class="obs-ring-stale" r="' + (r + 5).toFixed(1) + '" />' : '') +
-                  (!n.stale && (n.guardrails || []).length ? '<circle class="obs-ring-guard" r="' + (r + 3.8).toFixed(1) + '" />' : '') +
-                  '<circle class="obs-ring-sel" r="' + (r + (n.stale ? 8.5 : 5.2)).toFixed(1) + '" />' +
-                  '<circle class="obs-core" r="' + r + '" fill="' + (isVer ? col : '#08080a') + '" stroke="' + col + '" stroke-width="' + (isVer ? 1.2 : 2.1) + '" />' +
-                  '<text class="obs-lbl" y="' + (r + 16).toFixed(1) + '">' + esc(shortLbl) + '</text>' +
+                return '<g class="obs-node ' + (isVer ? 'verified ' : '') + (isSel ? 'selected ' : '') + (isNbr ? 'neighbor ' : '') + (isDim ? 'dim' : '') + '" data-nid="' + esc(n.id) + '" transform="translate(' + p.x.toFixed(1) + ',' + p.y.toFixed(1) + ')">' +
+                  renderPillNodeInner(n, box) +
                 '</g>';
               }).join('') +
             '</g>' +
@@ -1447,6 +1641,8 @@ export function renderAtlasHtml(dataset) {
         line.classList.add('hidden-calm');
       } else if (selId) {
         line.classList.add('dim');
+      } else {
+        line.setAttribute('marker-end', 'url(#arrBase)');
       }
     });
 
@@ -1469,7 +1665,7 @@ export function renderAtlasHtml(dataset) {
       const a = obsPos.get(s), b = obsPos.get(tg);
       const na = nodeById.get(s), nb = nodeById.get(tg);
       if (!a || !b) return;
-      const seg = circleEdgeLine(a.x, a.y, nodeRadius(na), b.x, b.y, nodeRadius(nb));
+      const seg = rectEdgeLine(a.x, a.y, measureNodeBox(na), b.x, b.y, measureNodeBox(nb));
       g.querySelectorAll('line').forEach((ln) => {
         ln.setAttribute('x1', seg.x1.toFixed(1));
         ln.setAttribute('y1', seg.y1.toFixed(1));
@@ -1479,12 +1675,11 @@ export function renderAtlasHtml(dataset) {
     });
   }
 
-  /* --- OBSIDIAN FLOW PIPELINE --- */
+  /* --- EXECUTION FLOW PIPELINE (HYBRID PILLS) --- */
   function renderObsidianFlow(stage, refit) {
     const flows = (DATA.nodes || []).filter((n) => n.type === 'flow');
     if (!flows.length) { switchView('ontology'); return; }
     const { flowNode, steps, pipeEdges } = getFlowPipelineData(state.activeFlowId);
-    const R = 16;
 
     stage.innerHTML =
       '<div class="subbar">' +
@@ -1497,31 +1692,29 @@ export function renderAtlasHtml(dataset) {
         '<svg class="onto-svg" id="ontoSvg">' +
           '<defs><marker id="arrPipe" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="6" markerHeight="6" orient="auto"><path d="M 0 1 L 7 4 L 0 7 z" fill="#d4d4d8" /></marker></defs>' +
           '<g id="ontoWorld" transform="translate(' + cam.x + ',' + cam.y + ') scale(' + cam.scale + ')">' +
-            '<text x="80" y="92" fill="var(--ink)" font-size="16" font-weight="600">' + esc(flowNode ? flowNode.title : '') + '</text>' +
-            '<text x="80" y="116" fill="var(--ink-3)" font-size="12.5">' + esc(flowNode ? flowNode.summary : '') + '</text>' +
+            '<text x="60" y="92" fill="var(--ink)" font-size="16" font-weight="600">' + esc(flowNode ? flowNode.title : '') + '</text>' +
+            '<text x="60" y="116" fill="var(--ink-3)" font-size="12.5">' + esc(flowNode ? flowNode.summary : '') + '</text>' +
             '<g id="edgesLayer">' +
               pipeEdges.map((e) => {
                 const a = flowPos.get(e.source), b = flowPos.get(e.target);
-                const seg = circleEdgeLine(a.x, a.y, R + 2, b.x, b.y, R + 2);
+                const na = nodeById.get(e.source), nb = nodeById.get(e.target);
+                const seg = rectEdgeLine(a.x, a.y, measureNodeBox(na), b.x, b.y, measureNodeBox(nb));
                 return '<g class="obs-edge-g" data-ekey="' + esc(e.key) + '" data-src="' + esc(e.source) + '" data-tgt="' + esc(e.target) + '" data-contract="' + esc(e.contract) + '">' +
-                  '<line class="obs-edge-hit" x1="' + seg.x1 + '" y1="' + seg.y1 + '" x2="' + seg.x2 + '" y2="' + seg.y2 + '" />' +
-                  '<line class="obs-edge hi-flow" data-pe="' + e.stepIdx + '" x1="' + seg.x1 + '" y1="' + seg.y1 + '" x2="' + seg.x2 + '" y2="' + seg.y2 + '" marker-end="url(#arrPipe)" />' +
+                  '<line class="obs-edge-hit" x1="' + seg.x1.toFixed(1) + '" y1="' + seg.y1.toFixed(1) + '" x2="' + seg.x2.toFixed(1) + '" y2="' + seg.y2.toFixed(1) + '" />' +
+                  '<line class="obs-edge hi-flow" data-pe="' + e.stepIdx + '" x1="' + seg.x1.toFixed(1) + '" y1="' + seg.y1.toFixed(1) + '" x2="' + seg.x2.toFixed(1) + '" y2="' + seg.y2.toFixed(1) + '" marker-end="url(#arrPipe)" />' +
                 '</g>';
               }).join('') +
             '</g>' +
             '<g id="nodesLayer">' +
               steps.map((st, idx) => {
                 const n = st.node, p = flowPos.get(n.id);
-                const col = typeColor(n.type), isVer = n.status === 'verified', isSel = n.id === state.selectedId;
-                const cleanTitle = n.title.replace(/^(Flow|Module|Infra|Schema|Pipeline):\s*/i, '');
+                const box = measureNodeBox(n);
+                const isVer = n.status === 'verified', isSel = n.id === state.selectedId;
                 const anchorShort = st.anchor ? st.anchor.split('/').slice(-1)[0] : '';
-                return '<g class="obs-node ' + (isSel ? 'selected' : '') + '" data-nid="' + esc(n.id) + '" data-ps="' + idx + '" transform="translate(' + p.x + ',' + p.y + ')">' +
-                  '<text class="obs-sub" y="' + (-R - 12) + '">0' + st.step + '</text>' +
-                  (n.stale ? '<circle class="obs-ring-stale" r="' + (R + 5) + '" />' : '') +
-                  '<circle class="obs-ring-sel" r="' + (R + 7) + '" />' +
-                  '<circle class="obs-core" r="' + R + '" fill="' + (isVer ? col : '#08080a') + '" stroke="' + col + '" stroke-width="' + (isVer ? 1.4 : 2.3) + '" />' +
-                  '<text class="obs-lbl" y="' + (R + 22) + '">' + esc(cleanTitle) + '</text>' +
-                  '<text class="obs-sub" y="' + (R + 39) + '">' + esc(anchorShort) + '</text>' +
+                return '<g class="obs-node ' + (isVer ? 'verified ' : '') + (isSel ? 'selected' : '') + '" data-nid="' + esc(n.id) + '" data-ps="' + idx + '" transform="translate(' + p.x.toFixed(1) + ',' + p.y.toFixed(1) + ')">' +
+                  '<text class="obs-sub" y="' + (-box.h / 2 - 10).toFixed(1) + '">0' + st.step + '</text>' +
+                  renderPillNodeInner(n, box) +
+                  '<text class="obs-sub" y="' + (box.h / 2 + 17).toFixed(1) + '">' + esc(anchorShort) + '</text>' +
                 '</g>';
               }).join('') +
             '</g>' +
@@ -2025,12 +2218,15 @@ export function renderAtlasHtml(dataset) {
       applyCamera();
       return;
     }
-    const bb = w.getBBox();
+    const targetGroup = state.view === 'ontology' ? (document.getElementById('nodesLayer') || w) : w;
+    const bb = targetGroup.getBBox();
     if (!bb.width || !bb.height) return;
-    const pad = 42;
-    cam.scale = Math.max(0.4, Math.min(1.06, Math.min((rect.width - pad * 2) / bb.width, (rect.height - pad * 2) / bb.height)));
+    const padX = 48;
+    const padTop = activeLaneGuides.length >= 2 && state.view === 'ontology' ? 68 : 48;
+    const padBot = 58;
+    cam.scale = Math.max(0.38, Math.min(1.08, Math.min((rect.width - padX * 2) / bb.width, (rect.height - padTop - padBot) / bb.height)));
     cam.x = (rect.width - bb.width * cam.scale) / 2 - bb.x * cam.scale;
-    cam.y = (rect.height - bb.height * cam.scale) / 2 - bb.y * cam.scale;
+    cam.y = padTop + (rect.height - padTop - padBot - bb.height * cam.scale) / 2 - bb.y * cam.scale;
     applyCamera();
   }
 
