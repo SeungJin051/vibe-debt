@@ -1132,21 +1132,50 @@ else camAnimRaf = 0;
 };
 camAnimRaf = requestAnimationFrame(tick);
 }
+function getSafeCanvasViewport(isFlow = state.view === 'flow') {
+const wrap = document.getElementById('canvasWrap');
+if (!wrap) return null;
+const r = wrap.getBoundingClientRect();
+if (r.width < 10 || r.height < 10) return null;
+const rail = document.getElementById('leftRail');
+const insp = document.getElementById('inspector');
+const railR = rail && !rail.classList.contains('collapsed') ? rail.getBoundingClientRect() : null;
+const inspR = insp && !insp.classList.contains('collapsed') ? insp.getBoundingClientRect() : null;
+const visLeft = Math.max(0, (railR ? railR.right : 0) - r.left);
+const visRight = Math.min(r.width, (inspR && inspR.width > 1 ? inspR.left : window.innerWidth) - r.left);
+const rawW = Math.max(120, visRight - visLeft);
+const padX = Math.min(36, Math.max(18, rawW * 0.06));
+const padTop = isFlow ? 86 : 46;
+const padBottom = isFlow ? 96 : 60;
+const left = visLeft + padX;
+const right = Math.max(left + 80, visRight - padX);
+const top = padTop;
+const bottom = Math.max(top + 80, r.height - padBottom);
+const availW = right - left;
+const availH = bottom - top;
+return { r, left, right, top, bottom, availW, availH, cx: (left + right) / 2, cy: (top + bottom) / 2 };
+}
 function focusNodeOnCanvas(nodeId, animate = true, duration = 300) {
 if (!nodeId) return;
-const wrap = document.getElementById('canvasWrap');
-if (!wrap) return;
-const r = wrap.getBoundingClientRect();
-if (r.width < 10 || r.height < 10) return;
 const isFlow = state.view === 'flow';
 const posMap = isFlow ? flowPos : state.view === 'ontology' ? obsPos : null;
 if (!posMap || !posMap.has(nodeId)) return;
+const vp = getSafeCanvasViewport(isFlow);
+if (!vp) return;
 const p = posMap.get(nodeId);
-const ts = isFlow
-? Math.max(0.92, Math.min(1.22, cam.scale < 0.85 ? 1.04 : cam.scale))
-: Math.max(0.88, Math.min(1.25, cam.scale < 0.8 ? 0.96 : cam.scale));
-const tx = r.width / 2 - p.x * ts;
-const ty = r.height * (isFlow ? 0.52 : 0.5) - p.y * ts;
+const node = nodeById.get(nodeId);
+const box = node ? measureNodeBox(node) : { w: 180, h: 48 };
+const safeMaxScale = Math.min(
+isFlow ? 1.18 : 1.15,
+(vp.availW * 0.78) / Math.max(140, box.w),
+(vp.availH * 0.72) / Math.max(60, box.h)
+);
+const desired = isFlow
+? (cam.scale < 0.85 ? 1.02 : cam.scale)
+: (cam.scale < 0.8 ? 0.96 : cam.scale);
+const ts = Math.max(0.42, Math.min(safeMaxScale, desired));
+const tx = vp.cx - p.x * ts;
+const ty = vp.cy - p.y * ts;
 if (animate) animateCameraTo(tx, ty, ts, duration);
 else { cancelCameraAnim(); cam.x = tx; cam.y = ty; cam.scale = ts; applyCamera(); }
 }
@@ -1154,43 +1183,67 @@ function focusEdgeOnCanvas(edgeKey, animate = true, duration = 300) {
 if (!edgeKey || (state.view !== 'ontology' && state.view !== 'flow')) return;
 const edge = edgeList.find((e) => e.key === edgeKey);
 if (!edge) return;
-const posMap = state.view === 'flow' ? flowPos : obsPos;
+const isFlow = state.view === 'flow';
+const posMap = isFlow ? flowPos : obsPos;
 const a = posMap.get(edge.source), b = posMap.get(edge.target);
-const wrap = document.getElementById('canvasWrap');
-if (!a || !b || !wrap) return;
-const r = wrap.getBoundingClientRect();
-if (r.width < 10 || r.height < 10) return;
-const bw = Math.max(260, Math.abs(b.x - a.x) + 320), bh = Math.max(200, Math.abs(b.y - a.y) + 220);
-const ts = Math.max(0.55, Math.min(1.15, Math.min((r.width - 72) / bw, (r.height - 96) / bh)));
-const tx = r.width / 2 - ((a.x + b.x) / 2) * ts;
-const ty = r.height / 2 - ((a.y + b.y) / 2) * ts;
+const vp = getSafeCanvasViewport(isFlow);
+if (!a || !b || !vp) return;
+const aBox = measureNodeBox(nodeById.get(edge.source) || { title: '' });
+const bBox = measureNodeBox(nodeById.get(edge.target) || { title: '' });
+const x0 = Math.min(a.x - aBox.w / 2, b.x - bBox.w / 2);
+const x1 = Math.max(a.x + aBox.w / 2, b.x + bBox.w / 2);
+const y0 = Math.min(a.y - aBox.h / 2, b.y - bBox.h / 2);
+const y1 = Math.max(a.y + aBox.h / 2, b.y + bBox.h / 2);
+const bw = Math.max(220, x1 - x0 + 64), bh = Math.max(140, y1 - y0 + 64);
+const ts = Math.max(0.35, Math.min(1.12, Math.min(vp.availW / bw, vp.availH / bh)));
+const tx = vp.cx - ((x0 + x1) / 2) * ts;
+const ty = vp.cy - ((y0 + y1) / 2) * ts;
 if (animate) animateCameraTo(tx, ty, ts, duration);
 else { cancelCameraAnim(); cam.x = tx; cam.y = ty; cam.scale = ts; applyCamera(); }
 }
 function fitCanvasToWorld(focusSel = false, animate = false) {
-const wrap = document.getElementById('canvasWrap');
-if (!wrap) return;
-const r = wrap.getBoundingClientRect();
-if (r.width < 10 || r.height < 10) return;
+const isFlow = state.view === 'flow';
+const vp = getSafeCanvasViewport(isFlow);
+if (!vp) return;
 if (focusSel && state.selectedId) {
 focusNodeOnCanvas(state.selectedId, animate);
 return;
 }
-const pts = [];
+const items = [];
 if (state.view === 'ontology') {
-visibleGraphNodes().forEach((n) => { const p = obsPos.get(n.id); if (p) pts.push(p); });
-} else if (state.view === 'flow') {
-for (const p of flowPos.values()) pts.push(p);
+visibleGraphNodes().forEach((n) => {
+const p = obsPos.get(n.id);
+if (p) items.push({ p, box: measureNodeBox(n) });
+});
+} else if (isFlow) {
+for (const [id, p] of flowPos.entries()) {
+const n = nodeById.get(id);
+items.push({ p, box: n ? measureNodeBox(n) : { w: 180, h: 48 } });
 }
-if (!pts.length) return;
+}
+if (!items.length) return;
 let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
-pts.forEach((p) => { if (p.x < x0) x0 = p.x; if (p.y < y0) y0 = p.y; if (p.x > x1) x1 = p.x; if (p.y > y1) y1 = p.y; });
-const bw = Math.max(240, x1 - x0 + 260), bh = Math.max(200, y1 - y0 + 200);
-const ts = Math.max(0.24, Math.min(1.45, Math.min((r.width - 56) / bw, (r.height - 84) / bh)));
-const tx = r.width / 2 - ((x0 + x1) / 2) * ts;
-const ty = r.height / 2 - ((y0 + y1) / 2) * ts;
+for (const { p, box } of items) {
+const hw = box.w / 2, hh = box.h / 2;
+if (p.x - hw < x0) x0 = p.x - hw;
+if (p.y - hh < y0) y0 = p.y - hh;
+if (p.x + hw > x1) x1 = p.x + hw;
+if (p.y + hh > y1) y1 = p.y + hh;
+}
+const bw = Math.max(220, x1 - x0 + 48), bh = Math.max(160, y1 - y0 + 48);
+const ts = Math.max(0.22, Math.min(1.35, Math.min(vp.availW / bw, vp.availH / bh)));
+const tx = vp.cx - ((x0 + x1) / 2) * ts;
+const ty = vp.cy - ((y0 + y1) / 2) * ts;
 if (animate) animateCameraTo(tx, ty, ts, 280);
 else { cancelCameraAnim(); cam.x = tx; cam.y = ty; cam.scale = ts; applyCamera(); }
+}
+function refocusAfterLayoutChange(animate = true) {
+if (state.view !== 'ontology' && state.view !== 'flow') return;
+requestAnimationFrame(() => {
+if (state.selectedId) focusNodeOnCanvas(state.selectedId, animate, 220);
+else if (state.selectedEdgeKey) focusEdgeOnCanvas(state.selectedEdgeKey, animate, 220);
+else fitCanvasToWorld(false, animate);
+});
 }
 function bindCanvasInteractions(isFlow) {
 const wrap = document.getElementById('canvasWrap'), tip = document.getElementById('edgeTip');
@@ -1308,6 +1361,7 @@ if (snap.activeFlowId && nodeById.has(snap.activeFlowId)) state.activeFlowId = s
 if (viewChanged) { renderAll(state.view === 'ontology' || state.view === 'flow'); }
 else {
 renderChrome();
+renderInspector();
 if (state.view === 'ontology') {
 updateHighlightInPlace();
 if (state.selectedId) focusNodeOnCanvas(state.selectedId, true);
@@ -1317,7 +1371,6 @@ document.querySelectorAll('.obs-node').forEach((el) => el.classList.toggle('sele
 if (state.selectedId) focusNodeOnCanvas(state.selectedId, true);
 } else if (state.view === 'list') document.querySelectorAll('.list-row').forEach((r) => r.classList.toggle('selected', r.getAttribute('data-ln') === state.selectedId));
 else renderStage(false);
-renderInspector();
 }
 }
 function selectNode(id, pushHist = true, opts = {}) {
@@ -1327,6 +1380,8 @@ state.selectedId = id;
 state.selectedEdgeKey = null;
 state.recentIds = [id, ...state.recentIds.filter((x) => x !== id)].slice(0, 6);
 if (pushHist) syncUrlHash(true);
+renderChrome();
+renderInspector();
 if (state.view === 'ontology') {
 updateHighlightInPlace();
 if (opts.animate !== false) focusNodeOnCanvas(id, true, opts.focusDuration || 300);
@@ -1334,8 +1389,6 @@ if (opts.animate !== false) focusNodeOnCanvas(id, true, opts.focusDuration || 30
 document.querySelectorAll('.obs-node').forEach((el) => el.classList.toggle('selected', el.getAttribute('data-nid') === id));
 if (opts.animate !== false) focusNodeOnCanvas(id, true, opts.focusDuration || 300);
 } else if (state.view === 'docs') renderStage(false);
-renderChrome();
-renderInspector();
 }
 function selectEdge(edgeKey, pushHist = true) {
 if (!edgeKey) return;
@@ -1344,10 +1397,10 @@ state.selectedEdgeKey = edgeKey;
 state.selectedId = null;
 state.inspCollapsed = false;
 if (pushHist) syncUrlHash(true);
-updateHighlightInPlace();
-focusEdgeOnCanvas(edgeKey, true, 300);
 renderChrome();
 renderInspector();
+updateHighlightInPlace();
+focusEdgeOnCanvas(edgeKey, true, 300);
 }
 function switchView(nextView, pushHist = true) {
 stopTrace();
@@ -1413,7 +1466,7 @@ meta: `${typeCode(n.type)} · ${n._layer}`,
 run: () => {
 selectNode(n.id, true);
 if (n.type === 'architecture') openDocsView();
-else { switchView('ontology'); setTimeout(() => fitCanvasToWorld(true), 20); }
+else { switchView('ontology'); requestAnimationFrame(() => focusNodeOnCanvas(n.id, true, 300)); }
 },
 });
 }
@@ -1430,8 +1483,8 @@ if (!el) return false;
 const tag = (el.tagName || '').toUpperCase();
 return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || Boolean(el.isContentEditable);
 }
-document.getElementById('toggleRailBtn').addEventListener('click', () => { state.railCollapsed = !state.railCollapsed; renderChrome(); });
-document.getElementById('toggleInspBtn').addEventListener('click', () => { state.inspCollapsed = !state.inspCollapsed; renderChrome(); });
+document.getElementById('toggleRailBtn').addEventListener('click', () => { state.railCollapsed = !state.railCollapsed; renderChrome(); refocusAfterLayoutChange(true); });
+document.getElementById('toggleInspBtn').addEventListener('click', () => { state.inspCollapsed = !state.inspCollapsed; renderChrome(); refocusAfterLayoutChange(true); });
 document.getElementById('histBackBtn').addEventListener('click', goBack);
 document.getElementById('histFwdBtn').addEventListener('click', goForward);
 document.getElementById('cmdBtn').addEventListener('click', openCmd);
@@ -1439,15 +1492,23 @@ document.getElementById('cmdBackdrop').addEventListener('click', (e) => { if (e.
 document.getElementById('cmdInput').addEventListener('input', (e) => { state.cmdIndex = 0; updateCmd(e.target.value); });
 document.getElementById('langBtn').addEventListener('click', () => { state.lang = state.lang === 'ko' ? 'en' : 'ko'; renderAll(false); });
 document.getElementById('openDeskFromBanner').addEventListener('click', () => { state.statusFilter = 'stale'; switchView('ontology'); });
-document.getElementById('dismissBanner').addEventListener('click', () => { state.bannerDismissed = true; renderChrome(); });
+document.getElementById('dismissBanner').addEventListener('click', () => { state.bannerDismissed = true; renderChrome(); refocusAfterLayoutChange(true); });
 document.querySelectorAll('.seg-btn').forEach((b) => b.addEventListener('click', () => switchView(b.getAttribute('data-view'))));
 const sp = document.getElementById('splitter');
 sp.addEventListener('pointerdown', () => {
 sp.classList.add('dragging');
-const mv = (ev) => document.documentElement.style.setProperty('--insp-w', `${Math.max(320, Math.min(window.innerWidth * 0.72, window.innerWidth - ev.clientX))}px`);
+const mv = (ev) => {
+document.documentElement.style.setProperty('--insp-w', `${Math.max(320, Math.min(window.innerWidth * 0.72, window.innerWidth - ev.clientX))}px`);
+refocusAfterLayoutChange(false);
+};
 const up = () => { sp.classList.remove('dragging'); window.removeEventListener('pointermove', mv); window.removeEventListener('pointerup', up); };
 window.addEventListener('pointermove', mv);
 window.addEventListener('pointerup', up);
+});
+let resizeTimer = null;
+window.addEventListener('resize', () => {
+clearTimeout(resizeTimer);
+resizeTimer = setTimeout(() => refocusAfterLayoutChange(false), 60);
 });
 window.addEventListener('keydown', (e) => {
 const mod = e.metaKey || e.ctrlKey;
@@ -1457,6 +1518,7 @@ e.preventDefault();
 if (e.shiftKey) state.inspCollapsed = !state.inspCollapsed;
 else state.railCollapsed = !state.railCollapsed;
 renderChrome();
+refocusAfterLayoutChange(true);
 return;
 }
 if (state.cmdOpen) {
@@ -1480,8 +1542,8 @@ if (state.view === 'docs') goBack();
 else if (state.traceTimer) stopTrace();
 else { state.selectedId = null; state.selectedEdgeKey = null; updateHighlightInPlace(); renderChrome(); }
 }
-else if (k === '[') { state.railCollapsed = !state.railCollapsed; renderChrome(); }
-else if (k === ']') { state.inspCollapsed = !state.inspCollapsed; renderChrome(); }
+else if (k === '[') { state.railCollapsed = !state.railCollapsed; renderChrome(); refocusAfterLayoutChange(true); }
+else if (k === ']') { state.inspCollapsed = !state.inspCollapsed; renderChrome(); refocusAfterLayoutChange(true); }
 else if (k === 'f') fitCanvasToWorld(Boolean(state.selectedId), true);
 else if (k === 't') toggleFlowTrace();
 else if (k === 'j' || k === 'k') {
