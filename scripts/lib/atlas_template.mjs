@@ -80,11 +80,30 @@ export function renderAtlasHtml(dataset) {
     --insp-w: clamp(410px, 46vw, 660px);
   }
 
-  * { box-sizing: border-box; scrollbar-width: thin; scrollbar-color: rgba(255,255,255,0.16) transparent; }
-  *::-webkit-scrollbar { width: 7px; height: 7px; }
-  *::-webkit-scrollbar-track { background: transparent; }
-  *::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.14); border-radius: 99px; border: 1.5px solid transparent; background-clip: content-box; }
-  *::-webkit-scrollbar-thumb:hover { background: rgba(255,255,255,0.28); background-clip: content-box; }
+  * { box-sizing: border-box; scrollbar-width: thin; scrollbar-color: rgba(129, 140, 248, 0.36) rgba(255, 255, 255, 0.02); }
+  *::selection { background: rgba(129, 140, 248, 0.34); color: #ffffff; text-shadow: 0 0 12px rgba(103, 232, 249, 0.42); }
+  *::-webkit-scrollbar { width: 8px; height: 8px; }
+  *::-webkit-scrollbar-track { background: rgba(255, 255, 255, 0.015); }
+  *::-webkit-scrollbar-thumb {
+    background: linear-gradient(180deg, rgba(129, 140, 248, 0.34), rgba(56, 189, 248, 0.28));
+    border-radius: 99px; border: 2px solid transparent; background-clip: content-box;
+  }
+  *::-webkit-scrollbar-thumb:horizontal {
+    background: linear-gradient(90deg, rgba(129, 140, 248, 0.38), rgba(56, 189, 248, 0.34));
+    border: 2px solid transparent; background-clip: content-box;
+  }
+  *::-webkit-scrollbar-thumb:hover {
+    background: linear-gradient(180deg, #818cf8, #38bdf8);
+    border: 1.5px solid transparent; background-clip: content-box;
+  }
+  *::-webkit-scrollbar-thumb:horizontal:hover {
+    background: linear-gradient(90deg, #818cf8, #38bdf8);
+    border: 1.5px solid transparent; background-clip: content-box;
+  }
+  *::-webkit-scrollbar-thumb:active {
+    background: linear-gradient(180deg, #a5b4fc, #67e8f9);
+    border: 1px solid transparent; background-clip: content-box;
+  }
   *::-webkit-scrollbar-corner { background: transparent; }
 
   html, body {
@@ -378,12 +397,21 @@ export function renderAtlasHtml(dataset) {
   }
   .btn-verify:hover { background: rgba(255,255,255,0.09); }
 
+  .read-prog { height: 2px; width: 100%; background: rgba(255,255,255,0.03); flex-shrink: 0; overflow: hidden; }
+  .read-prog-fill {
+    height: 100%; width: 0%;
+    background: linear-gradient(90deg, #818cf8, #38bdf8, #67e8f9);
+    box-shadow: 0 0 10px rgba(56, 189, 248, 0.55);
+    transition: width 0.08s linear;
+  }
+
   .insp-body { flex: 1; overflow-y: auto; overflow-x: hidden; padding: 16px 20px 32px; display: flex; flex-direction: column; gap: 18px; }
   .sec-title { font-size: 11.5px; font-weight: 600; color: var(--ink-3); letter-spacing: 0.03em; text-transform: uppercase; margin: 0 0 8px; display: flex; align-items: center; justify-content: space-between; }
 
   /* Integrated Briefing Card (instant overview without extra clicks or LLM wait) */
   .brief-box {
-    padding: 12px 14px; border-radius: 7px; background: var(--bg-card); border: 1px solid var(--border);
+    padding: 12px 14px; border-radius: 7px; background: linear-gradient(180deg, rgba(129, 140, 248, 0.055), var(--bg-card) 48%);
+    border: 1px solid rgba(129, 140, 248, 0.18);
     display: flex; flex-direction: column; gap: 8px;
   }
   .brief-summary { font-size: 13px; color: var(--ink); line-height: 1.55; }
@@ -392,7 +420,7 @@ export function renderAtlasHtml(dataset) {
 
   /* Rich Markdown Reader Typography inside Reading Pane & Docs */
   .md-doc { color: var(--ink-2); font-size: 13.5px; line-height: 1.65; min-width: 0; }
-  .md-doc h2 { font-size: 13px; font-weight: 600; color: var(--ink); margin: 18px 0 6px; padding-bottom: 4px; border-bottom: 1px solid var(--border); }
+  .md-doc h2 { font-size: 13px; font-weight: 600; color: var(--ink); margin: 18px 0 6px; padding: 0 0 4px 8px; border-bottom: 1px solid var(--border); border-left: 2px solid rgba(129, 140, 248, 0.65); }
   .md-doc h2:first-child { margin-top: 0; }
   .md-doc h3 { font-size: 13px; font-weight: 600; color: var(--ink); margin: 12px 0 4px; }
   .md-doc p { margin: 0 0 10px; }
@@ -1818,6 +1846,17 @@ export function renderAtlasHtml(dataset) {
     }));
   }
 
+  function bindScrollProgress(scrollEl, fillEl) {
+    if (!scrollEl || !fillEl) return;
+    const update = () => {
+      const max = scrollEl.scrollHeight - scrollEl.clientHeight;
+      const pct = max > 4 ? Math.min(100, Math.max(0, (scrollEl.scrollTop / max) * 100)) : 0;
+      fillEl.style.width = pct.toFixed(1) + '%';
+    };
+    scrollEl.addEventListener('scroll', update, { passive: true });
+    requestAnimationFrame(update);
+  }
+
   function renderDocsReader(stage) {
     const n = nodeById.get(state.selectedId) || archNode || (DATA.nodes || [])[0];
     if (!n) { stage.innerHTML = ''; return; }
@@ -1825,6 +1864,7 @@ export function renderAtlasHtml(dataset) {
       ? '<div style="display:flex;flex-wrap:wrap;gap:5px;margin-bottom:16px">' + n.sourceFiles.map((f) => '<a class="code-ref" href="' + editorHref(f) + '">' + esc(f) + '</a>').join('') + '</div>'
       : '';
     stage.innerHTML =
+      '<div class="read-prog"><div class="read-prog-fill" id="docsReadProg"></div></div>' +
       '<div class="page-wrap">' +
         '<div style="display:flex;align-items:center;justify-content:space-between;padding-bottom:12px;margin-bottom:18px;border-bottom:1px solid var(--border)">' +
           '<button class="tb-btn" id="docsBack">' + ic('arrowL', 'ic-sm') + esc(t('backToGraph')) + '</button>' +
@@ -1840,6 +1880,7 @@ export function renderAtlasHtml(dataset) {
     document.getElementById('docsBack')?.addEventListener('click', () => state.backStack.length ? goBack() : switchView('ontology'));
     stage.querySelectorAll('[data-jn]').forEach((b) => b.addEventListener('click', () => selectNode(b.getAttribute('data-jn'), true)));
     bindErdInteractions(stage);
+    bindScrollProgress(stage.querySelector('.page-wrap'), document.getElementById('docsReadProg'));
   }
 
   /* =====================================================================
@@ -1862,6 +1903,7 @@ export function renderAtlasHtml(dataset) {
           '<span>' + esc(src.title) + '</span><span style="color:var(--ink-3)">→</span><span>' + esc(tgt.title) + '</span>' +
         '</h2>' +
       '</div>' +
+      '<div class="read-prog"><div class="read-prog-fill" id="inspReadProg"></div></div>' +
       '<div class="insp-body">' +
         '<div><div class="sec-title">' + esc(state.lang === 'ko' ? '연결 설명 & 전달 계약' : 'Contract & Purpose') + '</div><div class="debt-box" style="color:var(--ink)">' + formatInline(detail) + '</div></div>' +
         (edge.anchor ? '<div><div class="sec-title">' + esc(state.lang === 'ko' ? '호출 코드 위치' : 'Code Anchor') + '</div><a class="code-ref" href="' + editorHref(edge.anchor.split(':')[0], edge.anchor.split(':')[1]) + '">' + esc(edge.anchor) + '</a></div>' : '') +
@@ -1878,6 +1920,7 @@ export function renderAtlasHtml(dataset) {
 
     document.getElementById('closeEdgeBtn')?.addEventListener('click', () => { state.selectedEdgeKey = null; updateHighlightInPlace(); renderChrome(); renderInspector(); });
     insp.querySelectorAll('[data-jn]').forEach((b) => b.addEventListener('click', () => selectNode(b.getAttribute('data-jn'), true)));
+    bindScrollProgress(insp.querySelector('.insp-body'), document.getElementById('inspReadProg'));
   }
 
   function renderInspector() {
@@ -1961,12 +2004,14 @@ export function renderAtlasHtml(dataset) {
         '</div>' +
         '<h2 class="insp-title">' + esc(n.title) + '</h2>' +
       '</div>' +
+      '<div class="read-prog"><div class="read-prog-fill" id="inspReadProg"></div></div>' +
       '<div class="insp-body">' + bodyHtml + '</div>';
 
     document.getElementById('expDocs')?.addEventListener('click', openDocsView);
     document.getElementById('openFlowBtn')?.addEventListener('click', () => { state.activeFlowId = n.id; switchView('flow'); });
     insp.querySelectorAll('[data-jn]').forEach((b) => b.addEventListener('click', () => selectNode(b.getAttribute('data-jn'), true)));
     bindErdInteractions(insp);
+    bindScrollProgress(insp.querySelector('.insp-body'), document.getElementById('inspReadProg'));
   }
 
   /* =====================================================================
