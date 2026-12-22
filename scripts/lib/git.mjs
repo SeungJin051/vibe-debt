@@ -1,9 +1,15 @@
 /**
  * Zero-dependency git helpers for resolving repo metadata and detecting changes.
+ * Uses short-TTL per-cwd micro-caching for static repo metadata and single-fork diffs.
  */
 
 import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
 import path from 'node:path';
+
+const META_TTL_MS = 500;
+const rootCache = new Map();
+const remoteCache = new Map();
 
 function runGit(args, cwd) {
   return execFileSync('git', args, {
@@ -13,12 +19,30 @@ function runGit(args, cwd) {
   }).trim();
 }
 
-export function getRepoRoot(cwd) {
-  try {
-    return runGit(['rev-parse', '--show-toplevel'], cwd);
-  } catch {
-    return null;
+function splitLines(out) {
+  return out ? out.split('\n').map((f) => f.trim()).filter(Boolean) : [];
+}
+
+function cachedMeta(cache, key, loader) {
+  const now = Date.now();
+  const hit = cache.get(key);
+  if (hit && now - hit.at < META_TTL_MS && fs.existsSync(key)) {
+    return hit.value;
   }
+  const value = loader();
+  if (cache.size > 64) cache.clear();
+  cache.set(key, { at: now, value });
+  return value;
+}
+
+export function getRepoRoot(cwd) {
+  return cachedMeta(rootCache, cwd, () => {
+    try {
+      return runGit(['rev-parse', '--show-toplevel'], cwd);
+    } catch {
+      return null;
+    }
+  });
 }
 
 export function getHeadShortSha(cwd) {
@@ -30,11 +54,13 @@ export function getHeadShortSha(cwd) {
 }
 
 export function getRemoteOriginUrl(cwd) {
-  try {
-    return runGit(['remote', 'get-url', 'origin'], cwd);
-  } catch {
-    return '';
-  }
+  return cachedMeta(remoteCache, cwd, () => {
+    try {
+      return runGit(['remote', 'get-url', 'origin'], cwd);
+    } catch {
+      return '';
+    }
+  });
 }
 
 /**
@@ -49,9 +75,7 @@ export function deriveRepoSlug(repoRoot, remoteUrl = '') {
       .replace(/^ssh:\/\/[^/]+\//, '');
     const parts = cleaned.split('/').filter(Boolean);
     const tail = parts.slice(-2).join('--');
-    if (tail) {
-      return sanitizeSlug(tail);
-    }
+    if (tail) return sanitizeSlug(tail);
   }
   return sanitizeSlug(path.basename(repoRoot));
 }
@@ -74,22 +98,27 @@ export function isValidCommit(cwd, commitSha) {
 }
 
 /**
- * Return files changed between a past commit and HEAD.
- * Ignores whitespace-only formatting churn by default (`-w`).
+ * Single-fork commit validation + diff file list since `fromCommit`..HEAD.
+ * Avoids running `git cat-file` + `git diff` separately on valid commits.
  */
-export function getDiffFilesSince(cwd, fromCommit, { ignoreWhitespace = true } = {}) {
-  if (!isValidCommit(cwd, fromCommit)) {
-    return [];
-  }
+export function getDiffFilesSinceChecked(cwd, fromCommit, { ignoreWhitespace = true } = {}) {
+  if (!fromCommit) return { valid: false, files: [] };
   try {
     const args = ignoreWhitespace
       ? ['diff', '-w', '--name-only', `${fromCommit}..HEAD`]
       : ['diff', '--name-only', `${fromCommit}..HEAD`];
-    const out = runGit(args, cwd);
-    return out ? out.split('\n').map((f) => f.trim()).filter(Boolean) : [];
+    return { valid: true, files: splitLines(runGit(args, cwd)) };
   } catch {
-    return [];
+    return { valid: false, files: [] };
   }
+}
+
+/**
+ * Return files changed between a past commit and HEAD.
+ * Ignores whitespace-only formatting churn by default (`-w`).
+ */
+export function getDiffFilesSince(cwd, fromCommit, opts = {}) {
+  return getDiffFilesSinceChecked(cwd, fromCommit, opts).files;
 }
 
 /**
@@ -108,8 +137,7 @@ export function getWorkingTreeChangedFiles(cwd, { ignoreWhitespace = true } = {}
     let nonWsTracked = null;
     if (ignoreWhitespace) {
       try {
-        const diffOut = runGit(['diff', '-w', '--name-only', 'HEAD'], cwd);
-        nonWsTracked = new Set(diffOut ? diffOut.split('\n').map((f) => f.trim()).filter(Boolean) : []);
+        nonWsTracked = new Set(splitLines(runGit(['diff', '-w', '--name-only', 'HEAD'], cwd)));
       } catch {
         nonWsTracked = null;
       }
@@ -137,45 +165,33 @@ export function getWorkingTreeChangedFiles(cwd, { ignoreWhitespace = true } = {}
   }
 }
 
-/**
- * Return files touched in the last N commits (useful for finding unmapped recent work).
- */
-export function getRecentlyCommittedFiles(cwd, commitCount = 5) {
+function getLogFileLines(cwd, commitCount) {
   try {
-    const out = runGit(
-      ['log', `-n`, String(commitCount), '--name-only', '--pretty=format:'],
-      cwd
-    );
-    if (!out) return [];
-    return [...new Set(out.split('\n').map((f) => f.trim()).filter(Boolean))];
+    return splitLines(runGit(['log', '-n', String(commitCount), '--name-only', '--pretty=format:'], cwd));
   } catch {
     return [];
   }
 }
 
 /**
+ * Return files touched in the last N commits (useful for finding unmapped recent work).
+ */
+export function getRecentlyCommittedFiles(cwd, commitCount = 5) {
+  return [...new Set(getLogFileLines(cwd, commitCount))];
+}
+
+/**
  * Return the most frequently modified files over the last N commits.
  */
 export function getFileHotspots(cwd, commitCount = 40, limit = 10) {
-  try {
-    const out = runGit(
-      ['log', `-n`, String(commitCount), '--name-only', '--pretty=format:'],
-      cwd
-    );
-    if (!out) return [];
-    const counts = new Map();
-    for (const raw of out.split('\n')) {
-      const f = raw.trim();
-      if (!f) continue;
-      counts.set(f, (counts.get(f) || 0) + 1);
-    }
-    return [...counts.entries()]
-      .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
-      .slice(0, limit)
-      .map(([file, touches]) => ({ file, touches }));
-  } catch {
-    return [];
+  const counts = new Map();
+  for (const f of getLogFileLines(cwd, commitCount)) {
+    counts.set(f, (counts.get(f) || 0) + 1);
   }
+  return [...counts.entries()]
+    .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+    .slice(0, limit)
+    .map(([file, touches]) => ({ file, touches }));
 }
 
 /**
@@ -183,8 +199,8 @@ export function getFileHotspots(cwd, commitCount = 40, limit = 10) {
  */
 export function listRepoFilesFast(cwd) {
   try {
-    const out = runGit(['ls-files', '--cached', '--others', '--exclude-standard'], cwd);
-    return out ? out.split('\n').map((f) => f.trim()).filter(Boolean) : null;
+    const files = splitLines(runGit(['ls-files', '--cached', '--others', '--exclude-standard'], cwd));
+    return files.length > 0 ? files : null;
   } catch {
     return null;
   }

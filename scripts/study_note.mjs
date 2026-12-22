@@ -11,11 +11,10 @@
  */
 
 import { execFileSync, spawn } from 'node:child_process';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { loadAtlasDataset } from './build_html.mjs';
 import { resolveRepoContext } from './config.mjs';
 import { getWorkingTreeChangedFiles } from './lib/git.mjs';
+import { runCli } from './lib/shared.mjs';
 
 const BUILTIN_TUTORS = [
   { id: 'claude', label: 'Claude Code', bin: 'claude', args: (prompt) => ['-p', prompt] },
@@ -315,62 +314,32 @@ export function runTutorCli({
   });
 }
 
-function parseCliArgs(argv) {
-  const args = { _: [] };
-  for (let i = 0; i < argv.length; i += 1) {
-    const token = argv[i];
-    if (token.startsWith('--')) {
-      const key = token.slice(2);
-      const next = argv[i + 1];
-      if (!next || next.startsWith('--')) {
-        args[key] = true;
-      } else {
-        args[key] = next;
-        i += 1;
-      }
-    } else {
-      args._.push(token);
-    }
+runCli(import.meta.url, async (args) => {
+  const ctx = resolveRepoContext(args.repo || process.cwd(), {
+    atlasDir: args.atlas || args.vault || '',
+    repoSlug: args['repo-slug'] || '',
+    language: args.lang || args.language || '',
+    tutorProvider: args.tutor || '',
+    tutorCommand: args['tutor-cmd'] || '',
+  });
+  const built = buildStudyPrompt({
+    repoPath: ctx.repoRoot,
+    atlasDir: ctx.atlasDir,
+    repoSlug: ctx.repoSlug,
+    target: args.target || args._[0] || '',
+    language: ctx.language,
+    question: typeof args.question === 'string' ? args.question : '',
+    skipStale: Boolean(args['skip-stale']),
+  });
+
+  if (args.run) {
+    const res = await runTutorCli({
+      prompt: built.prompt,
+      provider: ctx.tutorProvider,
+      tutorCommand: ctx.tutorCommand,
+      cwd: ctx.repoRoot,
+    });
+    return { ...built, tutor: res };
   }
-  return args;
-}
-
-const isMain = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
-if (isMain) {
-  const args = parseCliArgs(process.argv.slice(2));
-  (async () => {
-    try {
-      const ctx = resolveRepoContext(args.repo || process.cwd(), {
-        atlasDir: args.atlas || args.vault || '',
-        repoSlug: args['repo-slug'] || '',
-        language: args.lang || args.language || '',
-        tutorProvider: args.tutor || '',
-        tutorCommand: args['tutor-cmd'] || '',
-      });
-      const built = buildStudyPrompt({
-        repoPath: ctx.repoRoot,
-        atlasDir: ctx.atlasDir,
-        repoSlug: ctx.repoSlug,
-        target: args.target || args._[0] || '',
-        language: ctx.language,
-        question: typeof args.question === 'string' ? args.question : '',
-        skipStale: Boolean(args['skip-stale']),
-      });
-
-      if (args.run) {
-        const res = await runTutorCli({
-          prompt: built.prompt,
-          provider: ctx.tutorProvider,
-          tutorCommand: ctx.tutorCommand,
-          cwd: ctx.repoRoot,
-        });
-        console.log(JSON.stringify({ ...built, tutor: res }, null, 2));
-      } else {
-        console.log(JSON.stringify({ ...built, availableTutors: detectAvailableTutors({ tutorCommand: ctx.tutorCommand }) }, null, 2));
-      }
-    } catch (err) {
-      console.error(err.message);
-      process.exit(1);
-    }
-  })();
-}
+  return { ...built, availableTutors: detectAvailableTutors({ tutorCommand: ctx.tutorCommand }) };
+});

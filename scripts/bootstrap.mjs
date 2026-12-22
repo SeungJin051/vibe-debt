@@ -9,10 +9,9 @@
  * AI-enriched notes or human sections.
  */
 
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { buildAtlasHtml } from './build_html.mjs';
 import { isSubPath, resolveRepoContext } from './config.mjs';
+import { runCli } from './lib/shared.mjs';
 import { scanRepo } from './scan_repo.mjs';
 import { syncNoteBatch } from './sync_note.mjs';
 
@@ -352,6 +351,8 @@ export function bootstrapAtlas({
       atlasDir: ctx.atlasDir,
       repoSlug: ctx.repoSlug,
       language: ctx.language,
+      ctx,
+      repoProfile: scan.repoProfile,
     });
   }
 
@@ -382,43 +383,15 @@ export function bootstrapAtlas({
   };
 }
 
-function parseCliArgs(argv) {
-  const args = { _: [] };
-  for (let i = 0; i < argv.length; i += 1) {
-    const token = argv[i];
-    if (token.startsWith('--')) {
-      const key = token.slice(2);
-      const next = argv[i + 1];
-      if (!next || next.startsWith('--')) {
-        args[key] = true;
-      } else {
-        args[key] = next;
-        i += 1;
-      }
-    } else {
-      args._.push(token);
-    }
-  }
-  return args;
-}
-
-const isMain = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
-if (isMain) {
-  const args = parseCliArgs(process.argv.slice(2));
-  try {
-    const res = bootstrapAtlas({
-      repoPath: args.repo || args._[0] || process.cwd(),
-      atlasDir: args.atlas || args.vault || '',
-      repoSlug: args['repo-slug'] || '',
-      language: args.lang || args.language || '',
-      force: Boolean(args.force),
-      allowInsideRepo: Boolean(args['allow-inside-repo']),
-      skipHtml: Boolean(args['no-html']),
-      maxModules: args['max-modules'] ? Number(args['max-modules']) : 16,
-    });
-    console.log(JSON.stringify(res, null, 2));
-  } catch (err) {
-    console.error(err.message);
-    process.exit(1);
-  }
-}
+runCli(import.meta.url, (args) =>
+  bootstrapAtlas({
+    repoPath: args.repo || args._[0] || process.cwd(),
+    atlasDir: args.atlas || args.vault || '',
+    repoSlug: args['repo-slug'] || '',
+    language: args.lang || args.language || '',
+    force: Boolean(args.force),
+    allowInsideRepo: Boolean(args['allow-inside-repo']),
+    skipHtml: Boolean(args['no-html']),
+    maxModules: args['max-modules'] ? Number(args['max-modules']) : 16,
+  })
+);

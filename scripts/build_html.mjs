@@ -7,7 +7,6 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import {
   extractConnectionContracts,
   extractFlowSteps,
@@ -21,32 +20,12 @@ import {
   splitAutoBlock,
 } from './lib/frontmatter.mjs';
 import { renderAtlasHtml } from './lib/atlas_template.mjs';
+import { normalizeKey, runCli, walkMarkdown } from './lib/shared.mjs';
 import { checkStale } from './check_stale.mjs';
 import { resolveRepoContext } from './config.mjs';
 import { detectRepoProfile } from './scan_repo.mjs';
 
 export { renderAtlasHtml };
-
-function normalizeKey(value) {
-  return String(value).replace(/\.md$/i, '').trim().toLowerCase();
-}
-
-function walkMarkdown(dir) {
-  const out = [];
-  if (!fs.existsSync(dir)) return out;
-  function walk(curr) {
-    for (const entry of fs.readdirSync(curr, { withFileTypes: true })) {
-      const full = path.join(curr, entry.name);
-      if (entry.isDirectory()) {
-        walk(full);
-      } else if (entry.isFile() && entry.name.endsWith('.md')) {
-        out.push(full);
-      }
-    }
-  }
-  walk(dir);
-  return out.sort();
-}
 
 function extractSummaryLine(autoMarkdown, fallbackTitle) {
   const lines = autoMarkdown.split('\n').map((l) => l.trim());
@@ -70,13 +49,17 @@ export function loadAtlasDataset({
   editorScheme = '',
   liveApi = false,
   skipStale = false,
+  ctx: providedCtx = null,
+  repoProfile: providedProfile = '',
 } = {}) {
-  const ctx = resolveRepoContext(repoPath, {
-    atlasDir: atlasDir || undefined,
-    repoSlug: repoSlug || undefined,
-    language: language || undefined,
-    editorScheme: editorScheme || undefined,
-  });
+  const ctx =
+    providedCtx ||
+    resolveRepoContext(repoPath, {
+      atlasDir: atlasDir || undefined,
+      repoSlug: repoSlug || undefined,
+      language: language || undefined,
+      editorScheme: editorScheme || undefined,
+    });
 
   const repoFiles = walkMarkdown(ctx.repoAtlasDir);
   const conceptFiles = walkMarkdown(ctx.conceptsDir);
@@ -277,7 +260,11 @@ export function loadAtlasDataset({
   const VALID_PROFILES = new Set(['frontend', 'backend', 'fullstack', 'library']);
   const archPreload = preloadedRepoNotes.find((p) => p.data?.vibedebt_type === 'architecture' || path.basename(p.notePath) === '00-Architecture.md');
   const explicitProfile = typeof archPreload?.data?.repo_profile === 'string' ? archPreload.data.repo_profile.trim().toLowerCase() : '';
-  let repoProfile = VALID_PROFILES.has(explicitProfile) ? explicitProfile : '';
+  let repoProfile = VALID_PROFILES.has(explicitProfile)
+    ? explicitProfile
+    : VALID_PROFILES.has(providedProfile)
+      ? providedProfile
+      : '';
 
   if (!repoProfile && !skipStale && fs.existsSync(ctx.repoRoot)) {
     try {
@@ -339,6 +326,8 @@ export function buildAtlasHtml({
   editorScheme = '',
   outputPath = '',
   skipStale = false,
+  ctx = null,
+  repoProfile = '',
 } = {}) {
   const dataset = loadAtlasDataset({
     repoPath,
@@ -348,6 +337,8 @@ export function buildAtlasHtml({
     editorScheme,
     liveApi: false,
     skipStale,
+    ctx,
+    repoProfile,
   });
   const html = renderAtlasHtml(dataset);
   const outPath = outputPath
@@ -367,42 +358,14 @@ export function buildAtlasHtml({
   };
 }
 
-function parseCliArgs(argv) {
-  const args = { _: [] };
-  for (let i = 0; i < argv.length; i += 1) {
-    const token = argv[i];
-    if (token.startsWith('--')) {
-      const key = token.slice(2);
-      const next = argv[i + 1];
-      if (!next || next.startsWith('--')) {
-        args[key] = true;
-      } else {
-        args[key] = next;
-        i += 1;
-      }
-    } else {
-      args._.push(token);
-    }
-  }
-  return args;
-}
-
-const isMain = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
-if (isMain) {
-  const args = parseCliArgs(process.argv.slice(2));
-  try {
-    const result = buildAtlasHtml({
-      repoPath: args.repo || process.cwd(),
-      atlasDir: args.atlas || args.vault || '',
-      repoSlug: args['repo-slug'] || '',
-      language: args.lang || args.language || '',
-      editorScheme: args.editor || '',
-      outputPath: args.out || '',
-      skipStale: Boolean(args['skip-stale']),
-    });
-    console.log(JSON.stringify(result, null, 2));
-  } catch (err) {
-    console.error(err.message);
-    process.exit(1);
-  }
-}
+runCli(import.meta.url, (args) =>
+  buildAtlasHtml({
+    repoPath: args.repo || process.cwd(),
+    atlasDir: args.atlas || args.vault || '',
+    repoSlug: args['repo-slug'] || '',
+    language: args.lang || args.language || '',
+    editorScheme: args.editor || '',
+    outputPath: args.out || '',
+    skipStale: Boolean(args['skip-stale']),
+  })
+);

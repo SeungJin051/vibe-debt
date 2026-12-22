@@ -10,32 +10,13 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { extractGuardrails, extractTitle, parseFrontmatter } from './lib/frontmatter.mjs';
 import { getRecentlyCommittedFiles, getWorkingTreeChangedFiles } from './lib/git.mjs';
+import { isMainModule, walkMarkdown as collectRepoNotes } from './lib/shared.mjs';
 import { checkStale } from './check_stale.mjs';
 import { resolveRepoContext } from './config.mjs';
 
 const MAX_GUARDRAILS = 12;
-
-function collectRepoNotes(repoAtlasDir) {
-  const results = [];
-  if (!fs.existsSync(repoAtlasDir)) return results;
-
-  function walk(dir) {
-    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
-      const full = path.join(dir, entry.name);
-      if (entry.isDirectory()) {
-        walk(full);
-      } else if (entry.isFile() && entry.name.endsWith('.md')) {
-        results.push(full);
-      }
-    }
-  }
-
-  walk(repoAtlasDir);
-  return results.sort();
-}
 
 export function buildSessionInjection(payload = {}, overrides = {}) {
   const cwd =
@@ -162,8 +143,7 @@ function readStdinSync() {
   }
 }
 
-const isMain = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
-if (isMain) {
+if (isMainModule(import.meta.url)) {
   try {
     const raw = readStdinSync().trim();
     const payload = raw ? JSON.parse(raw) : {};

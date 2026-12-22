@@ -10,7 +10,6 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import {
   extractGuardrails,
   extractTitle,
@@ -18,27 +17,10 @@ import {
   parseFrontmatter,
 } from './lib/frontmatter.mjs';
 import { getRecentlyCommittedFiles, getWorkingTreeChangedFiles } from './lib/git.mjs';
+import { normalizeKey as normKey, runCli, walkMarkdown as collectRepoNotes } from './lib/shared.mjs';
 import { checkAtlas } from './check_atlas.mjs';
 import { checkStale } from './check_stale.mjs';
 import { resolveRepoContext } from './config.mjs';
-
-function collectRepoNotes(repoAtlasDir) {
-  const results = [];
-  if (!fs.existsSync(repoAtlasDir)) return results;
-  function walk(dir) {
-    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
-      const full = path.join(dir, entry.name);
-      if (entry.isDirectory()) walk(full);
-      else if (entry.isFile() && entry.name.endsWith('.md')) results.push(full);
-    }
-  }
-  walk(repoAtlasDir);
-  return results.sort();
-}
-
-function normKey(s) {
-  return String(s || '').replace(/\.md$/i, '').trim().toLowerCase();
-}
 
 export function buildDesk({
   repoPath = process.cwd(),
@@ -250,43 +232,12 @@ export function formatDeskReport(desk) {
   return lines.join('\n');
 }
 
-function parseCliArgs(argv) {
-  const args = { _: [] };
-  for (let i = 0; i < argv.length; i += 1) {
-    const token = argv[i];
-    if (token.startsWith('--')) {
-      const key = token.slice(2);
-      const next = argv[i + 1];
-      if (!next || next.startsWith('--')) {
-        args[key] = true;
-      } else {
-        args[key] = next;
-        i += 1;
-      }
-    } else {
-      args._.push(token);
-    }
-  }
-  return args;
-}
-
-const isMain = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
-if (isMain) {
-  const args = parseCliArgs(process.argv.slice(2));
-  try {
-    const desk = buildDesk({
-      repoPath: args.repo || args._[0] || process.cwd(),
-      atlasDir: args.atlas || args.vault || '',
-      repoSlug: args['repo-slug'] || '',
-      limit: args.limit ? Number(args.limit) : 3,
-    });
-    if (args.json) {
-      console.log(JSON.stringify(desk, null, 2));
-    } else {
-      console.log(formatDeskReport(desk));
-    }
-  } catch (err) {
-    console.error(err.message);
-    process.exit(1);
-  }
-}
+runCli(import.meta.url, (args) => {
+  const desk = buildDesk({
+    repoPath: args.repo || args._[0] || process.cwd(),
+    atlasDir: args.atlas || args.vault || '',
+    repoSlug: args['repo-slug'] || '',
+    limit: args.limit ? Number(args.limit) : 3,
+  });
+  return args.json ? desk : formatDeskReport(desk);
+});

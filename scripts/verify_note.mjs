@@ -7,7 +7,6 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import {
   appendGuardrailToBody,
   appendTakeawayToBody,
@@ -16,34 +15,12 @@ import {
   parseFrontmatter,
   serializeFrontmatter,
 } from './lib/frontmatter.mjs';
+import { normalizeKey, runCli, walkMarkdown } from './lib/shared.mjs';
 import { resolveRepoContext } from './config.mjs';
-
-function normalizeKey(value) {
-  return String(value).replace(/\.md$/i, '').trim().toLowerCase();
-}
-
-function walkMarkdown(dir) {
-  const out = [];
-  if (!fs.existsSync(dir)) return out;
-  function walk(curr) {
-    for (const entry of fs.readdirSync(curr, { withFileTypes: true })) {
-      const full = path.join(curr, entry.name);
-      if (entry.isDirectory()) {
-        walk(full);
-      } else if (entry.isFile() && entry.name.endsWith('.md')) {
-        out.push(full);
-      }
-    }
-  }
-  walk(dir);
-  return out.sort();
-}
 
 function collectCandidateNotes(ctx, includeConcepts = true) {
   const files = [...walkMarkdown(ctx.repoAtlasDir)];
-  if (includeConcepts) {
-    files.push(...walkMarkdown(ctx.conceptsDir));
-  }
+  if (includeConcepts) files.push(...walkMarkdown(ctx.conceptsDir));
   return files;
 }
 
@@ -51,23 +28,25 @@ function findMatchingNote(ctx, target) {
   const needle = normalizeKey(target);
   const candidates = collectCandidateNotes(ctx, true);
 
+  // Fast pass: match by slug / relative path without reading files from disk
   for (const filePath of candidates) {
     const base = path.basename(filePath, '.md');
     const relRepo = path.relative(ctx.repoAtlasDir, filePath).replace(/\\/g, '/');
     const relConcepts = path.relative(ctx.conceptsDir, filePath).replace(/\\/g, '/');
-    const raw = fs.readFileSync(filePath, 'utf8');
-    const { body } = parseFrontmatter(raw);
-    const title = extractTitle(body, base);
-
-    const keys = [
-      normalizeKey(base),
-      normalizeKey(title),
-      normalizeKey(relRepo),
-      normalizeKey(`concepts/${relConcepts}`),
-    ];
-    if (keys.includes(needle)) {
+    if (
+      normalizeKey(base) === needle ||
+      normalizeKey(relRepo) === needle ||
+      normalizeKey(`concepts/${relConcepts}`) === needle
+    ) {
       return filePath;
     }
+  }
+
+  // Fallback pass: match by H1 title inside markdown
+  for (const filePath of candidates) {
+    const base = path.basename(filePath, '.md');
+    const { body } = parseFrontmatter(fs.readFileSync(filePath, 'utf8'));
+    if (normalizeKey(extractTitle(body, base)) === needle) return filePath;
   }
 
   return null;
@@ -78,19 +57,11 @@ function updateNoteStatusFile(notePath, nextStatus) {
   const { data, body } = parseFrontmatter(raw);
   const today = new Date().toISOString().slice(0, 10);
 
-  const nextData = {
-    ...data,
-    status: nextStatus,
-  };
+  const nextData = { ...data, status: nextStatus };
+  if (nextStatus === 'verified') nextData.verified_at = today;
+  else delete nextData.verified_at;
 
-  if (nextStatus === 'verified') {
-    nextData.verified_at = today;
-  } else {
-    delete nextData.verified_at;
-  }
-
-  const updated = serializeFrontmatter(nextData, body);
-  fs.writeFileSync(notePath, updated, 'utf8');
+  fs.writeFileSync(notePath, serializeFrontmatter(nextData, body), 'utf8');
 
   return {
     notePath,
@@ -99,6 +70,19 @@ function updateNoteStatusFile(notePath, nextStatus) {
     status: nextStatus,
     verifiedAt: nextData.verified_at || null,
   };
+}
+
+function resolveTargetNote(repoPath, atlasDir, repoSlug, target) {
+  if (!target || !target.trim()) throw new Error('Provide a target note slug or title.');
+  const ctx = resolveRepoContext(repoPath, {
+    atlasDir: atlasDir || undefined,
+    repoSlug: repoSlug || undefined,
+  });
+  const notePath = findMatchingNote(ctx, target);
+  if (!notePath) {
+    throw new Error(`Could not find Atlas note matching "${target}" in ${ctx.atlasDir}.`);
+  }
+  return { ctx, notePath };
 }
 
 /**
@@ -122,16 +106,9 @@ export function verifyNote({
 
   if (all) {
     const files = collectCandidateNotes(ctx, includeConcepts);
-    if (files.length === 0) {
-      throw new Error(`No Atlas notes found in ${ctx.repoAtlasDir}.`);
-    }
+    if (files.length === 0) throw new Error(`No Atlas notes found in ${ctx.repoAtlasDir}.`);
     const updated = files.map((filePath) => updateNoteStatusFile(filePath, nextStatus));
-    return {
-      repoSlug: ctx.repoSlug,
-      status: nextStatus,
-      updatedCount: updated.length,
-      updated,
-    };
+    return { repoSlug: ctx.repoSlug, status: nextStatus, updatedCount: updated.length, updated };
   }
 
   if (!target || !target.trim()) {
@@ -144,41 +121,17 @@ export function verifyNote({
   }
 
   const record = updateNoteStatusFile(notePath, nextStatus);
-  return {
-    repoSlug: ctx.repoSlug,
-    status: nextStatus,
-    updatedCount: 1,
-    updated: [record],
-  };
+  return { repoSlug: ctx.repoSlug, status: nextStatus, updatedCount: 1, updated: [record] };
 }
 
 /**
  * Append a single guardrail rule to a note's ## Guardrails section without touching auto-blocks.
  */
-export function addGuardrail({
-  repoPath = process.cwd(),
-  atlasDir = '',
-  repoSlug = '',
-  target = '',
-  rule = '',
-} = {}) {
-  if (!target || !target.trim()) {
-    throw new Error('Provide a target note slug or title.');
-  }
-  const ctx = resolveRepoContext(repoPath, {
-    atlasDir: atlasDir || undefined,
-    repoSlug: repoSlug || undefined,
-  });
-  const notePath = findMatchingNote(ctx, target);
-  if (!notePath) {
-    throw new Error(`Could not find Atlas note matching "${target}" in ${ctx.atlasDir}.`);
-  }
-
-  const raw = fs.readFileSync(notePath, 'utf8');
-  const { data, body } = parseFrontmatter(raw);
+export function addGuardrail({ repoPath = process.cwd(), atlasDir = '', repoSlug = '', target = '', rule = '' } = {}) {
+  const { ctx, notePath } = resolveTargetNote(repoPath, atlasDir, repoSlug, target);
+  const { data, body } = parseFrontmatter(fs.readFileSync(notePath, 'utf8'));
   const nextBody = appendGuardrailToBody(body, rule, ctx.language);
-  const updated = serializeFrontmatter(data, nextBody);
-  fs.writeFileSync(notePath, updated, 'utf8');
+  fs.writeFileSync(notePath, serializeFrontmatter(data, nextBody), 'utf8');
 
   return {
     repoSlug: ctx.repoSlug,
@@ -200,33 +153,17 @@ export function addTakeaway({
   summary = '',
   verify = false,
 } = {}) {
-  if (!target || !target.trim()) {
-    throw new Error('Provide a target note slug or title.');
-  }
-  const ctx = resolveRepoContext(repoPath, {
-    atlasDir: atlasDir || undefined,
-    repoSlug: repoSlug || undefined,
-  });
-  const notePath = findMatchingNote(ctx, target);
-  if (!notePath) {
-    throw new Error(`Could not find Atlas note matching "${target}" in ${ctx.atlasDir}.`);
-  }
+  const { ctx, notePath } = resolveTargetNote(repoPath, atlasDir, repoSlug, target);
+  const { data, body } = parseFrontmatter(fs.readFileSync(notePath, 'utf8'));
+  const nextBody = summary && summary.trim() ? appendTakeawayToBody(body, summary, ctx.language) : body;
 
-  const raw = fs.readFileSync(notePath, 'utf8');
-  const { data, body } = parseFrontmatter(raw);
-  const nextBody = summary && summary.trim()
-    ? appendTakeawayToBody(body, summary, ctx.language)
-    : body;
-
-  const today = new Date().toISOString().slice(0, 10);
   const nextData = { ...data };
   if (verify) {
     nextData.status = 'verified';
-    nextData.verified_at = today;
+    nextData.verified_at = new Date().toISOString().slice(0, 10);
   }
 
-  const updated = serializeFrontmatter(nextData, nextBody);
-  fs.writeFileSync(notePath, updated, 'utf8');
+  fs.writeFileSync(notePath, serializeFrontmatter(nextData, nextBody), 'utf8');
 
   return {
     repoSlug: ctx.repoSlug,
@@ -237,42 +174,14 @@ export function addTakeaway({
   };
 }
 
-function parseCliArgs(argv) {
-  const args = { _: [] };
-  for (let i = 0; i < argv.length; i += 1) {
-    const token = argv[i];
-    if (token.startsWith('--')) {
-      const key = token.slice(2);
-      const next = argv[i + 1];
-      if (!next || next.startsWith('--')) {
-        args[key] = true;
-      } else {
-        args[key] = next;
-        i += 1;
-      }
-    } else {
-      args._.push(token);
-    }
-  }
-  return args;
-}
-
-const isMain = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
-if (isMain) {
-  const args = parseCliArgs(process.argv.slice(2));
-  try {
-    const result = verifyNote({
-      repoPath: args.repo || process.cwd(),
-      atlasDir: args.atlas || args.vault || '',
-      repoSlug: args['repo-slug'] || '',
-      target: args.target || args._[0] || '',
-      all: Boolean(args.all),
-      includeConcepts: Boolean(args['include-concepts']),
-      unverify: Boolean(args.unverify || args.draft),
-    });
-    console.log(JSON.stringify(result, null, 2));
-  } catch (err) {
-    console.error(err.message);
-    process.exit(1);
-  }
-}
+runCli(import.meta.url, (args) =>
+  verifyNote({
+    repoPath: args.repo || process.cwd(),
+    atlasDir: args.atlas || args.vault || '',
+    repoSlug: args['repo-slug'] || '',
+    target: args.target || args._[0] || '',
+    all: Boolean(args.all),
+    includeConcepts: Boolean(args['include-concepts']),
+    unverify: Boolean(args.unverify || args.draft),
+  })
+);

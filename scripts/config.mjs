@@ -8,8 +8,11 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { deriveRepoSlug, getRemoteOriginUrl, getRepoRoot } from './lib/git.mjs';
+import { ATLAS_SUBDIRS, runCli } from './lib/shared.mjs';
+
+const ALLOWED_TUTORS = new Set(['auto', 'claude', 'codex', 'gemini', 'custom']);
+let configCache = null;
 
 export function getVibedebtHome() {
   return process.env.VIBEDEBT_HOME
@@ -28,9 +31,7 @@ export function getDefaultAtlasDir() {
 export function expandHome(inputPath) {
   if (!inputPath) return inputPath;
   if (inputPath === '~') return os.homedir();
-  if (inputPath.startsWith('~/')) {
-    return path.join(os.homedir(), inputPath.slice(2));
-  }
+  if (inputPath.startsWith('~/')) return path.join(os.homedir(), inputPath.slice(2));
   return inputPath;
 }
 
@@ -41,26 +42,27 @@ export function isSubPath(parentDir, childDir) {
 
 export function normalizeLanguage(lang, fallback = 'en') {
   if (!lang || typeof lang !== 'string') return fallback;
-  const code = lang.trim().toLowerCase().slice(0, 2);
-  return code === 'ko' ? 'ko' : 'en';
+  return lang.trim().toLowerCase().slice(0, 2) === 'ko' ? 'ko' : 'en';
 }
 
 export function normalizeEditorScheme(scheme, fallback = 'vscode') {
   if (!scheme || typeof scheme !== 'string') return fallback;
-  const cleaned = scheme.trim().toLowerCase().replace(/[^a-z0-9+.-]/g, '');
-  return cleaned || fallback;
+  return scheme.trim().toLowerCase().replace(/[^a-z0-9+.-]/g, '') || fallback;
 }
 
 export function normalizeTutorProvider(provider, fallback = 'auto') {
   if (!provider || typeof provider !== 'string') return fallback;
   const cleaned = provider.trim().toLowerCase();
-  const allowed = new Set(['auto', 'claude', 'codex', 'gemini', 'custom']);
-  return allowed.has(cleaned) ? cleaned : fallback;
+  return ALLOWED_TUTORS.has(cleaned) ? cleaned : fallback;
 }
 
 export function loadConfig() {
   const configPath = getConfigPath();
-  if (!fs.existsSync(configPath)) {
+  let stat = null;
+  try {
+    stat = fs.statSync(configPath);
+  } catch {
+    configCache = null;
     return {
       version: 1,
       defaultAtlasDir: getDefaultAtlasDir(),
@@ -71,8 +73,18 @@ export function loadConfig() {
       repos: {},
     };
   }
+
+  if (
+    configCache &&
+    configCache.path === configPath &&
+    configCache.mtimeMs === stat.mtimeMs &&
+    configCache.size === stat.size
+  ) {
+    return structuredClone(configCache.data);
+  }
+
   const raw = JSON.parse(fs.readFileSync(configPath, 'utf8'));
-  return {
+  const parsed = {
     version: raw.version ?? 1,
     defaultAtlasDir: raw.defaultAtlasDir ?? getDefaultAtlasDir(),
     defaultLanguage: normalizeLanguage(raw.defaultLanguage, 'en'),
@@ -81,12 +93,17 @@ export function loadConfig() {
     tutorCommand: typeof raw.tutorCommand === 'string' ? raw.tutorCommand : '',
     repos: raw.repos ?? {},
   };
+  configCache = { path: configPath, mtimeMs: stat.mtimeMs, size: stat.size, data: parsed };
+  return structuredClone(parsed);
 }
 
 export function saveConfig(config) {
   const configPath = getConfigPath();
   fs.mkdirSync(path.dirname(configPath), { recursive: true });
-  fs.writeFileSync(configPath, `${JSON.stringify(config, null, 2)}\n`, 'utf8');
+  const tmpPath = `${configPath}.${process.pid}.${Date.now()}.tmp`;
+  fs.writeFileSync(tmpPath, `${JSON.stringify(config, null, 2)}\n`, 'utf8');
+  fs.renameSync(tmpPath, configPath);
+  configCache = null;
   return configPath;
 }
 
@@ -141,11 +158,9 @@ export function initRepoConfig({
   const configPath = saveConfig(config);
 
   const repoAtlasDir = path.join(resolvedAtlas, 'repos', repoSlug);
-  fs.mkdirSync(path.join(repoAtlasDir, 'flows'), { recursive: true });
-  fs.mkdirSync(path.join(repoAtlasDir, 'modules'), { recursive: true });
-  fs.mkdirSync(path.join(repoAtlasDir, 'infra'), { recursive: true });
-  fs.mkdirSync(path.join(repoAtlasDir, 'schemas'), { recursive: true });
-  fs.mkdirSync(path.join(repoAtlasDir, 'pipelines'), { recursive: true });
+  for (const sub of ATLAS_SUBDIRS) {
+    fs.mkdirSync(path.join(repoAtlasDir, sub), { recursive: true });
+  }
   fs.mkdirSync(path.join(resolvedAtlas, 'concepts'), { recursive: true });
 
   return {
@@ -179,21 +194,9 @@ export function resolveRepoContext(cwd = process.cwd(), overrides = {}) {
     entry?.slug ||
     deriveRepoSlug(repoRoot, entry?.remoteUrl || getRemoteOriginUrl(repoRoot));
 
-  const language = normalizeLanguage(
-    overrides.language || entry?.language || config.defaultLanguage,
-    'en'
-  );
-
-  const editorScheme = normalizeEditorScheme(
-    overrides.editorScheme || entry?.editorScheme || config.editorScheme,
-    'vscode'
-  );
-
-  const tutorProvider = normalizeTutorProvider(
-    overrides.tutorProvider || entry?.tutorProvider || config.tutorProvider,
-    'auto'
-  );
-
+  const language = normalizeLanguage(overrides.language || entry?.language || config.defaultLanguage, 'en');
+  const editorScheme = normalizeEditorScheme(overrides.editorScheme || entry?.editorScheme || config.editorScheme, 'vscode');
+  const tutorProvider = normalizeTutorProvider(overrides.tutorProvider || entry?.tutorProvider || config.tutorProvider, 'auto');
   const tutorCommand =
     (typeof overrides.tutorCommand === 'string' && overrides.tutorCommand.trim()) ||
     entry?.tutorCommand ||
@@ -217,54 +220,23 @@ export function resolveRepoContext(cwd = process.cwd(), overrides = {}) {
   };
 }
 
-function parseCliArgs(argv) {
-  const args = { _: [] };
-  for (let i = 0; i < argv.length; i += 1) {
-    const token = argv[i];
-    if (token.startsWith('--')) {
-      const key = token.slice(2);
-      const next = argv[i + 1];
-      if (!next || next.startsWith('--')) {
-        args[key] = true;
-      } else {
-        args[key] = next;
-        i += 1;
-      }
-    } else {
-      args._.push(token);
-    }
-  }
-  return args;
-}
-
-const isMain = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
-if (isMain) {
-  const args = parseCliArgs(process.argv.slice(2));
+runCli(import.meta.url, (args) => {
   const subcommand = args._[0] || 'resolve';
-
-  try {
-    if (subcommand === 'init') {
-      const result = initRepoConfig({
-        repoPath: args.repo || process.cwd(),
-        atlasDir: args.atlas || args.vault || '',
-        slug: args.slug || '',
-        language: args.lang || args.language || '',
-        allowInsideRepo: Boolean(args['allow-inside-repo']),
-      });
-      console.log(JSON.stringify(result, null, 2));
-    } else if (subcommand === 'resolve') {
-      const result = resolveRepoContext(args.repo || process.cwd(), {
-        atlasDir: args.atlas || args.vault,
-        repoSlug: args.slug,
-        language: args.lang || args.language,
-      });
-      console.log(JSON.stringify(result, null, 2));
-    } else {
-      console.error(`Unknown subcommand: ${subcommand}. Use "init" or "resolve".`);
-      process.exit(1);
-    }
-  } catch (err) {
-    console.error(err.message);
-    process.exit(1);
+  if (subcommand === 'init') {
+    return initRepoConfig({
+      repoPath: args.repo || process.cwd(),
+      atlasDir: args.atlas || args.vault || '',
+      slug: args.slug || '',
+      language: args.lang || args.language || '',
+      allowInsideRepo: Boolean(args['allow-inside-repo']),
+    });
   }
-}
+  if (subcommand === 'resolve') {
+    return resolveRepoContext(args.repo || process.cwd(), {
+      atlasDir: args.atlas || args.vault,
+      repoSlug: args.slug,
+      language: args.lang || args.language,
+    });
+  }
+  throw new Error(`Unknown subcommand: ${subcommand}. Use "init" or "resolve".`);
+});

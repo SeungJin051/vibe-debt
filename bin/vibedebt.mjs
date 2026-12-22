@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Unified zero-dependency CLI entrypoint for vibedebt.
+ * Unified zero-dependency CLI entrypoint for vibedebt with lazy per-command imports.
  * Human commands (porcelain): vibedebt | bootstrap | desk | check | setup | study | status | verify | mcp
  * Agent/plumbing commands (`vibedebt help --all`): init | scan | stale | sync-note | sync-batch | takeaway | guardrail | build | serve | recall
  */
@@ -8,76 +8,41 @@
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
-import { bootstrapAtlas } from '../scripts/bootstrap.mjs';
-import { buildAtlasHtml, loadAtlasDataset } from '../scripts/build_html.mjs';
-import { checkAtlas, formatCheckReport } from '../scripts/check_atlas.mjs';
-import { checkStale } from '../scripts/check_stale.mjs';
-import { initRepoConfig, resolveRepoContext } from '../scripts/config.mjs';
-import { buildDesk, formatDeskReport } from '../scripts/desk.mjs';
-import { formatMcpConfig, startMcpServer } from '../scripts/mcp_server.mjs';
-import { scanRepo } from '../scripts/scan_repo.mjs';
-import { startAtlasServer } from '../scripts/serve_atlas.mjs';
-import { setupAgents } from '../scripts/setup_agents.mjs';
-import { buildStudyPrompt, detectAvailableTutors, runTutorCli } from '../scripts/study_note.mjs';
-import { syncNote, syncNoteBatch } from '../scripts/sync_note.mjs';
-import { addGuardrail, addTakeaway, verifyNote } from '../scripts/verify_note.mjs';
+import { parseCliArgs, splitCsv } from '../scripts/lib/shared.mjs';
 
-function parseArgs(argv) {
-  const args = { _: [] };
-  for (let i = 0; i < argv.length; i += 1) {
-    const token = argv[i];
-    if (token.startsWith('--')) {
-      const key = token.slice(2);
-      const next = argv[i + 1];
-      if (!next || next.startsWith('--')) {
-        args[key] = true;
-      } else {
-        args[key] = next;
-        i += 1;
-      }
-    } else if (token === '-h') {
-      args.h = true;
-    } else {
-      args._.push(token);
-    }
-  }
-  return args;
+const readStdinSync = () => (process.stdin.isTTY ? '' : fs.readFileSync(0, 'utf8'));
+const printJson = (obj) => console.log(JSON.stringify(obj, null, 2));
+
+function commonOpts(args, posRepo = '') {
+  return {
+    repoPath: args.repo || posRepo || process.cwd(),
+    atlasDir: args.atlas || args.vault || '',
+    repoSlug: args['repo-slug'] || '',
+    language: args.lang || args.language || '',
+    editorScheme: args.editor || '',
+  };
 }
 
-function splitCsv(value) {
-  if (!value || typeof value !== 'string') return [];
-  return value.split(',').map((s) => s.trim()).filter(Boolean);
-}
-
-function readStdinSync() {
-  if (process.stdin.isTTY) return '';
-  return fs.readFileSync(0, 'utf8');
+async function maybeBuildHtml(args, repoSlug) {
+  if (args['no-html']) return null;
+  const { buildAtlasHtml } = await import('../scripts/build_html.mjs');
+  return buildAtlasHtml({ ...commonOpts(args), repoSlug }).outputPath;
 }
 
 function openBrowser(url, { appWindow = false } = {}) {
   if (process.env.CI || process.env.VIBEDEBT_NO_OPEN === '1') return false;
-  let cmd = '';
-  let args = [];
+  let cmd = 'xdg-open';
+  let args = [url];
   if (process.platform === 'darwin') {
-    if (appWindow) {
-      cmd = 'open';
-      args = ['-na', 'Google Chrome', '--args', `--app=${url}`];
-    } else {
-      cmd = 'open';
-      args = [url];
-    }
+    cmd = 'open';
+    args = appWindow ? ['-na', 'Google Chrome', '--args', `--app=${url}`] : [url];
   } else if (process.platform === 'win32') {
     cmd = 'cmd';
     args = ['/c', 'start', '', url];
-  } else {
-    cmd = 'xdg-open';
-    args = [url];
   }
   try {
     const child = spawn(cmd, args, { detached: true, stdio: 'ignore' });
-    child.on('error', () => {
-      // Headless or browser opener unavailable; URL is already printed
-    });
+    child.on('error', () => {});
     child.unref();
     return true;
   } catch {
@@ -146,26 +111,28 @@ Agent & Plumbing Commands:
 }
 
 function formatSetupSummary(res) {
-  const lines = [];
-  lines.push(`vibedebt setup (${res.dryRun ? 'dry-run' : 'complete'})`);
-  lines.push(`Plugin: ${res.pluginRoot} (${res.skillsCount} skills)`);
+  const lines = [
+    `vibedebt setup (${res.dryRun ? 'dry-run' : 'complete'})`,
+    `Plugin: ${res.pluginRoot} (${res.skillsCount} skills)`,
+  ];
   if (res.configured.length === 0) {
     lines.push('No agent config dirs (~/.gemini, ~/.claude, ~/.codex, ~/.cursor) detected yet.');
     lines.push('Tip: pass --agents claude,cursor to create and link them explicitly.');
   } else {
     for (const item of res.configured) {
-      const counts = item.installed.map((x) => `${x.skill || item.mode}:${x.action}`).join(', ');
-      lines.push(`- ${item.label}: ${counts}`);
+      lines.push(`- ${item.label}: ${item.installed.map((x) => `${x.skill || item.mode}:${x.action}`).join(', ')}`);
     }
   }
   const tutors = (res.availableTutors || []).map((t) => t.id).join(', ');
-  lines.push(`Detected local tutor CLIs: ${tutors || 'none (Copy Study Prompt works with any AI)'}`);
-  lines.push('MCP server: run `vibedebt mcp --print-config claude|codex|cursor|antigravity` for zero-dep setup.');
-  lines.push('Next step: cd into any repo and run `vibedebt bootstrap && vibedebt`.');
+  lines.push(
+    `Detected local tutor CLIs: ${tutors || 'none (Copy Study Prompt works with any AI)'}`,
+    'MCP server: run `vibedebt mcp --print-config claude|codex|cursor|antigravity` for zero-dep setup.',
+    'Next step: cd into any repo and run `vibedebt bootstrap && vibedebt`.'
+  );
   return lines.join('\n');
 }
 
-const args = parseArgs(process.argv.slice(2));
+const args = parseCliArgs(process.argv.slice(2));
 const cmd = args._[0] || '';
 
 if (cmd === 'help' || args.help || args.h) {
@@ -176,38 +143,29 @@ if (cmd === 'help' || args.help || args.h) {
 (async () => {
   try {
     if (!cmd || cmd === 'open' || cmd === 'serve') {
-      const repoPath = args.repo || process.cwd();
-      const atlasDir = args.atlas || args.vault || '';
-      const repoSlug = args['repo-slug'] || '';
+      const [{ initRepoConfig, resolveRepoContext }, { startAtlasServer }] = await Promise.all([
+        import('../scripts/config.mjs'),
+        import('../scripts/serve_atlas.mjs'),
+      ]);
+      const base = commonOpts(args);
       const isDefaultLaunch = !cmd || cmd === 'open';
-
-      let ctx = resolveRepoContext(repoPath, {
-        atlasDir,
-        repoSlug,
-        language: args.lang || args.language || '',
-        editorScheme: args.editor || '',
+      const ctxOpts = {
+        atlasDir: base.atlasDir,
+        repoSlug: base.repoSlug,
+        language: base.language,
+        editorScheme: base.editorScheme,
         tutorProvider: args.tutor || '',
         tutorCommand: args['tutor-cmd'] || '',
-      });
+      };
 
-      if (isDefaultLaunch && !ctx.configured && !atlasDir && !repoSlug) {
+      let ctx = resolveRepoContext(base.repoPath, ctxOpts);
+      if (isDefaultLaunch && !ctx.configured && !base.atlasDir && !base.repoSlug) {
         initRepoConfig({
-          repoPath,
-          atlasDir,
-          language: args.lang || args.language || '',
-          editorScheme: args.editor || '',
-          tutorProvider: args.tutor || '',
-          tutorCommand: args['tutor-cmd'] || '',
+          repoPath: base.repoPath,
+          ...ctxOpts,
           allowInsideRepo: Boolean(args['allow-inside-repo']),
         });
-        ctx = resolveRepoContext(repoPath, {
-          atlasDir,
-          repoSlug,
-          language: args.lang || args.language || '',
-          editorScheme: args.editor || '',
-          tutorProvider: args.tutor || '',
-          tutorCommand: args['tutor-cmd'] || '',
-        });
+        ctx = resolveRepoContext(base.repoPath, ctxOpts);
       }
 
       const port = args.port ? Number(args.port) : 4173;
@@ -216,140 +174,106 @@ if (cmd === 'help' || args.help || args.h) {
         repoPath: ctx.repoRoot,
         atlasDir: ctx.atlasDir,
         repoSlug: ctx.repoSlug,
-        language: args.lang || args.language || '',
-        editorScheme: args.editor || '',
+        language: base.language,
+        editorScheme: base.editorScheme,
         tutorProvider: args.tutor || '',
         tutorCommand: args['tutor-cmd'] || '',
         skipStale: Boolean(args['skip-stale']),
       });
 
-      if (isDefaultLaunch && !args['no-open']) {
-        openBrowser(url, { appWindow: Boolean(args.app) });
-      }
-
-      console.log(`vibedebt Atlas → ${url}`);
-      console.log(`Atlas folder   → ${ctx.repoAtlasDir}`);
-      console.log('Live auto-sync enabled (Ctrl+C to stop).');
+      if (isDefaultLaunch && !args['no-open']) openBrowser(url, { appWindow: Boolean(args.app) });
+      console.log(`vibedebt Atlas → ${url}\nAtlas folder   → ${ctx.repoAtlasDir}\nLive auto-sync enabled (Ctrl+C to stop).`);
     } else if (cmd === 'setup') {
-      const res = setupAgents({
-        homeDir: args.home || undefined,
-        agents: splitCsv(args.agents),
-        dryRun: Boolean(args['dry-run']),
-      });
-      if (args.json) {
-        console.log(JSON.stringify(res, null, 2));
-      } else {
-        console.log(formatSetupSummary(res));
-      }
+      const { setupAgents } = await import('../scripts/setup_agents.mjs');
+      const res = setupAgents({ homeDir: args.home || undefined, agents: splitCsv(args.agents), dryRun: Boolean(args['dry-run']) });
+      console.log(args.json ? JSON.stringify(res, null, 2) : formatSetupSummary(res));
     } else if (cmd === 'init') {
-      const res = initRepoConfig({
-        repoPath: args.repo || process.cwd(),
-        atlasDir: args.atlas || args.vault || '',
-        slug: args.slug || '',
-        language: args.lang || args.language || '',
-        editorScheme: args.editor || '',
-        tutorProvider: args.tutor || '',
-        tutorCommand: args['tutor-cmd'] || '',
-        allowInsideRepo: Boolean(args['allow-inside-repo']),
-      });
-      console.log(JSON.stringify(res, null, 2));
-    } else if (cmd === 'bootstrap') {
-      const repoPath = args.repo || args._[1] || process.cwd();
-      const atlasDir = args.atlas || args.vault || '';
-      const repoSlug = args['repo-slug'] || '';
-      const preCtx = resolveRepoContext(repoPath, { atlasDir, repoSlug });
-      if (!preCtx.configured && !atlasDir && !repoSlug) {
+      const { initRepoConfig } = await import('../scripts/config.mjs');
+      const base = commonOpts(args);
+      printJson(
         initRepoConfig({
-          repoPath,
-          language: args.lang || args.language || '',
+          repoPath: base.repoPath,
+          atlasDir: base.atlasDir,
+          slug: args.slug || '',
+          language: base.language,
+          editorScheme: base.editorScheme,
+          tutorProvider: args.tutor || '',
+          tutorCommand: args['tutor-cmd'] || '',
           allowInsideRepo: Boolean(args['allow-inside-repo']),
-        });
+        })
+      );
+    } else if (cmd === 'bootstrap') {
+      const [{ initRepoConfig, resolveRepoContext }, { bootstrapAtlas }] = await Promise.all([
+        import('../scripts/config.mjs'),
+        import('../scripts/bootstrap.mjs'),
+      ]);
+      const base = commonOpts(args, args._[1]);
+      const preCtx = resolveRepoContext(base.repoPath, { atlasDir: base.atlasDir, repoSlug: base.repoSlug });
+      if (!preCtx.configured && !base.atlasDir && !base.repoSlug) {
+        initRepoConfig({ repoPath: base.repoPath, language: base.language, allowInsideRepo: Boolean(args['allow-inside-repo']) });
       }
-      const res = bootstrapAtlas({
-        repoPath,
-        atlasDir,
-        repoSlug,
-        language: args.lang || args.language || '',
-        force: Boolean(args.force),
-        allowInsideRepo: Boolean(args['allow-inside-repo']),
-        skipHtml: Boolean(args['no-html']),
-        maxModules: args['max-modules'] ? Number(args['max-modules']) : 16,
-      });
-      console.log(JSON.stringify(res, null, 2));
+      printJson(
+        bootstrapAtlas({
+          repoPath: base.repoPath,
+          atlasDir: base.atlasDir,
+          repoSlug: base.repoSlug,
+          language: base.language,
+          force: Boolean(args.force),
+          allowInsideRepo: Boolean(args['allow-inside-repo']),
+          skipHtml: Boolean(args['no-html']),
+          maxModules: args['max-modules'] ? Number(args['max-modules']) : 16,
+        })
+      );
     } else if (cmd === 'scan') {
-      const res = scanRepo({
-        repoPath: args.repo || args._[1] || process.cwd(),
-        hotspotWindow: args.window ? Number(args.window) : 40,
-        deep: Boolean(args.deep),
-        maxModules: args['max-modules'] ? Number(args['max-modules']) : 16,
-      });
-      console.log(JSON.stringify(res, null, 2));
+      const { scanRepo } = await import('../scripts/scan_repo.mjs');
+      printJson(
+        scanRepo({
+          repoPath: args.repo || args._[1] || process.cwd(),
+          hotspotWindow: args.window ? Number(args.window) : 40,
+          deep: Boolean(args.deep),
+          maxModules: args['max-modules'] ? Number(args['max-modules']) : 16,
+        })
+      );
     } else if (cmd === 'check') {
-      const report = checkAtlas({
-        repoPath: args.repo || args._[1] || process.cwd(),
-        atlasDir: args.atlas || args.vault || '',
-        repoSlug: args['repo-slug'] || '',
-        strict: Boolean(args.strict),
-      });
-      if (args.json) {
-        console.log(JSON.stringify(report, null, 2));
-      } else {
-        console.log(formatCheckReport(report));
-      }
+      const { checkAtlas, formatCheckReport } = await import('../scripts/check_atlas.mjs');
+      const base = commonOpts(args, args._[1]);
+      const report = checkAtlas({ repoPath: base.repoPath, atlasDir: base.atlasDir, repoSlug: base.repoSlug, strict: Boolean(args.strict) });
+      console.log(args.json ? JSON.stringify(report, null, 2) : formatCheckReport(report));
       process.exit(report.ok ? 0 : 1);
     } else if (cmd === 'desk') {
-      const desk = buildDesk({
-        repoPath: args.repo || args._[1] || process.cwd(),
-        atlasDir: args.atlas || args.vault || '',
-        repoSlug: args['repo-slug'] || '',
-        limit: args.limit ? Number(args.limit) : 3,
-      });
-      if (args.json) {
-        console.log(JSON.stringify(desk, null, 2));
-      } else {
-        console.log(formatDeskReport(desk));
-      }
+      const { buildDesk, formatDeskReport } = await import('../scripts/desk.mjs');
+      const base = commonOpts(args, args._[1]);
+      const desk = buildDesk({ repoPath: base.repoPath, atlasDir: base.atlasDir, repoSlug: base.repoSlug, limit: args.limit ? Number(args.limit) : 3 });
+      console.log(args.json ? JSON.stringify(desk, null, 2) : formatDeskReport(desk));
     } else if (cmd === 'mcp') {
+      const { formatMcpConfig, startMcpServer } = await import('../scripts/mcp_server.mjs');
       if (args['print-config']) {
-        const target = typeof args['print-config'] === 'string' ? args['print-config'] : 'json';
         console.log(
           formatMcpConfig({
-            target,
+            target: typeof args['print-config'] === 'string' ? args['print-config'] : 'json',
             repoPath: typeof args.repo === 'string' ? args.repo : '',
             write: Boolean(args.write),
           })
         );
         process.exit(0);
       }
-      startMcpServer({
-        repoPath: args.repo || process.cwd(),
-        atlasDir: args.atlas || args.vault || '',
-        repoSlug: args['repo-slug'] || '',
-        allowWrite: Boolean(args.write),
-      });
+      const base = commonOpts(args);
+      startMcpServer({ repoPath: base.repoPath, atlasDir: base.atlasDir, repoSlug: base.repoSlug, allowWrite: Boolean(args.write) });
     } else if (cmd === 'status' || cmd === 'stale') {
-      const res = checkStale({
-        repoPath: args.repo || process.cwd(),
-        atlasDir: args.atlas || args.vault || '',
-        repoSlug: args['repo-slug'] || '',
-      });
-      console.log(JSON.stringify(res, null, 2));
+      const { checkStale } = await import('../scripts/check_stale.mjs');
+      const base = commonOpts(args);
+      printJson(checkStale({ repoPath: base.repoPath, atlasDir: base.atlasDir, repoSlug: base.repoSlug }));
     } else if (cmd === 'sync-note') {
+      const { syncNote } = await import('../scripts/sync_note.mjs');
       const autoContent = args['body-file']
         ? fs.readFileSync(path.resolve(args['body-file']), 'utf8')
         : typeof args.body === 'string'
           ? args.body
           : readStdinSync();
-
-      if (!autoContent.trim()) {
-        throw new Error('No auto-block content provided. Use --body-file, --body, or stdin.');
-      }
+      if (!autoContent.trim()) throw new Error('No auto-block content provided. Use --body-file, --body, or stdin.');
 
       const syncRes = syncNote({
-        repoPath: args.repo || process.cwd(),
-        atlasDir: args.atlas || args.vault || '',
-        repoSlug: args['repo-slug'] || '',
-        language: args.lang || args.language || '',
+        ...commonOpts(args),
         type: args.type,
         slug: args.slug || '',
         title: args.title || '',
@@ -369,58 +293,32 @@ if (cmd === 'help' || args.help || args.h) {
         allowSecrets: Boolean(args['allow-secrets']),
         onlyMissing: Boolean(args['only-missing']),
       });
-
-      let htmlRes = null;
-      if (!args['no-html']) {
-        htmlRes = buildAtlasHtml({
-          repoPath: args.repo || process.cwd(),
-          atlasDir: args.atlas || args.vault || '',
-          repoSlug: syncRes.repoSlug,
-          language: args.lang || args.language || '',
-          editorScheme: args.editor || '',
-        });
-      }
-
-      console.log(JSON.stringify({ ...syncRes, atlasHtml: htmlRes?.outputPath || null }, null, 2));
+      printJson({ ...syncRes, atlasHtml: await maybeBuildHtml(args, syncRes.repoSlug) });
     } else if (cmd === 'sync-batch') {
-      const rawJson = args.file
-        ? fs.readFileSync(path.resolve(args.file), 'utf8')
-        : readStdinSync();
-      if (!rawJson.trim()) {
-        throw new Error('No batch JSON provided. Pass --file <notes.json> or pipe a JSON array via stdin.');
-      }
+      const { syncNoteBatch } = await import('../scripts/sync_note.mjs');
+      const rawJson = args.file ? fs.readFileSync(path.resolve(args.file), 'utf8') : readStdinSync();
+      if (!rawJson.trim()) throw new Error('No batch JSON provided. Pass --file <notes.json> or pipe a JSON array via stdin.');
       const parsed = JSON.parse(rawJson);
-      const notes = Array.isArray(parsed) ? parsed : parsed.notes;
       const batchRes = syncNoteBatch({
-        repoPath: args.repo || process.cwd(),
-        atlasDir: args.atlas || args.vault || '',
-        repoSlug: args['repo-slug'] || '',
-        language: args.lang || args.language || '',
-        notes,
+        ...commonOpts(args),
+        notes: Array.isArray(parsed) ? parsed : parsed.notes,
         allowMissingFiles: Boolean(args['allow-missing-files']),
         allowInsideRepo: Boolean(args['allow-inside-repo']),
         allowSecrets: Boolean(args['allow-secrets']),
         onlyMissing: Boolean(args['only-missing']),
         generatedBy: typeof args['generated-by'] === 'string' ? args['generated-by'] : '',
       });
-
-      let htmlRes = null;
-      if (!args['no-html']) {
-        htmlRes = buildAtlasHtml({
-          repoPath: args.repo || process.cwd(),
-          atlasDir: args.atlas || args.vault || '',
-          repoSlug: batchRes.repoSlug,
-          language: args.lang || args.language || '',
-          editorScheme: args.editor || '',
-        });
-      }
-
-      console.log(JSON.stringify({ ...batchRes, atlasHtml: htmlRes?.outputPath || null }, null, 2));
+      printJson({ ...batchRes, atlasHtml: await maybeBuildHtml(args, batchRes.repoSlug) });
     } else if (cmd === 'study') {
-      const ctx = resolveRepoContext(args.repo || process.cwd(), {
-        atlasDir: args.atlas || args.vault || '',
-        repoSlug: args['repo-slug'] || '',
-        language: args.lang || args.language || '',
+      const [{ resolveRepoContext }, { buildStudyPrompt, detectAvailableTutors, runTutorCli }] = await Promise.all([
+        import('../scripts/config.mjs'),
+        import('../scripts/study_note.mjs'),
+      ]);
+      const base = commonOpts(args);
+      const ctx = resolveRepoContext(base.repoPath, {
+        atlasDir: base.atlasDir,
+        repoSlug: base.repoSlug,
+        language: base.language,
         tutorProvider: args.tutor || '',
         tutorCommand: args['tutor-cmd'] || '',
       });
@@ -433,150 +331,67 @@ if (cmd === 'help' || args.help || args.h) {
         question: typeof args.question === 'string' ? args.question : '',
         skipStale: Boolean(args['skip-stale']),
       });
-
       if (args.run) {
-        const tutorRes = await runTutorCli({
-          prompt: built.prompt,
-          provider: ctx.tutorProvider,
-          tutorCommand: ctx.tutorCommand,
-          cwd: ctx.repoRoot,
-        });
-        console.log(JSON.stringify({ ...built, tutor: tutorRes }, null, 2));
+        const tutor = await runTutorCli({ prompt: built.prompt, provider: ctx.tutorProvider, tutorCommand: ctx.tutorCommand, cwd: ctx.repoRoot });
+        printJson({ ...built, tutor });
       } else {
-        console.log(
-          JSON.stringify(
-            {
-              ...built,
-              availableTutors: detectAvailableTutors({ tutorCommand: ctx.tutorCommand }),
-            },
-            null,
-            2
-          )
-        );
+        printJson({ ...built, availableTutors: detectAvailableTutors({ tutorCommand: ctx.tutorCommand }) });
       }
-    } else if (cmd === 'takeaway') {
+    } else if (cmd === 'takeaway' || cmd === 'verify' || cmd === 'guardrail') {
+      const { addGuardrail, addTakeaway, verifyNote } = await import('../scripts/verify_note.mjs');
+      const base = commonOpts(args);
       const target = args.target || args._[1] || '';
-      const summary = typeof args.summary === 'string' ? args.summary : args._.slice(2).join(' ');
-      const res = addTakeaway({
-        repoPath: args.repo || process.cwd(),
-        atlasDir: args.atlas || args.vault || '',
-        repoSlug: args['repo-slug'] || '',
-        target,
-        summary,
-        verify: Boolean(args.verify),
-      });
-
-      let htmlRes = null;
-      if (!args['no-html']) {
-        htmlRes = buildAtlasHtml({
-          repoPath: args.repo || process.cwd(),
-          atlasDir: args.atlas || args.vault || '',
-          repoSlug: res.repoSlug,
-          language: args.lang || args.language || '',
-          editorScheme: args.editor || '',
-        });
-      }
-
-      console.log(JSON.stringify({ ...res, atlasHtml: htmlRes?.outputPath || null }, null, 2));
-    } else if (cmd === 'verify') {
-      const verifyRes = verifyNote({
-        repoPath: args.repo || process.cwd(),
-        atlasDir: args.atlas || args.vault || '',
-        repoSlug: args['repo-slug'] || '',
-        target: args.target || args._[1] || '',
-        all: Boolean(args.all),
-        includeConcepts: Boolean(args['include-concepts']),
-        unverify: Boolean(args.unverify || args.draft),
-      });
-
-      let htmlRes = null;
-      if (!args['no-html']) {
-        htmlRes = buildAtlasHtml({
-          repoPath: args.repo || process.cwd(),
-          atlasDir: args.atlas || args.vault || '',
-          repoSlug: verifyRes.repoSlug,
-          language: args.lang || args.language || '',
-          editorScheme: args.editor || '',
-        });
-      }
-
-      console.log(JSON.stringify({ ...verifyRes, atlasHtml: htmlRes?.outputPath || null }, null, 2));
-    } else if (cmd === 'guardrail') {
-      const target = args.target || args._[1] || '';
-      const rule = typeof args.rule === 'string' ? args.rule : args._.slice(2).join(' ');
-      const res = addGuardrail({
-        repoPath: args.repo || process.cwd(),
-        atlasDir: args.atlas || args.vault || '',
-        repoSlug: args['repo-slug'] || '',
-        target,
-        rule,
-      });
-
-      let htmlRes = null;
-      if (!args['no-html']) {
-        htmlRes = buildAtlasHtml({
-          repoPath: args.repo || process.cwd(),
-          atlasDir: args.atlas || args.vault || '',
-          repoSlug: res.repoSlug,
-          language: args.lang || args.language || '',
-          editorScheme: args.editor || '',
-        });
-      }
-
-      console.log(JSON.stringify({ ...res, atlasHtml: htmlRes?.outputPath || null }, null, 2));
+      const res =
+        cmd === 'takeaway'
+          ? addTakeaway({
+              repoPath: base.repoPath,
+              atlasDir: base.atlasDir,
+              repoSlug: base.repoSlug,
+              target,
+              summary: typeof args.summary === 'string' ? args.summary : args._.slice(2).join(' '),
+              verify: Boolean(args.verify),
+            })
+          : cmd === 'guardrail'
+            ? addGuardrail({
+                repoPath: base.repoPath,
+                atlasDir: base.atlasDir,
+                repoSlug: base.repoSlug,
+                target,
+                rule: typeof args.rule === 'string' ? args.rule : args._.slice(2).join(' '),
+              })
+            : verifyNote({
+                repoPath: base.repoPath,
+                atlasDir: base.atlasDir,
+                repoSlug: base.repoSlug,
+                target,
+                all: Boolean(args.all),
+                includeConcepts: Boolean(args['include-concepts']),
+                unverify: Boolean(args.unverify || args.draft),
+              });
+      printJson({ ...res, atlasHtml: await maybeBuildHtml(args, res.repoSlug) });
     } else if (cmd === 'build') {
-      const res = buildAtlasHtml({
-        repoPath: args.repo || process.cwd(),
-        atlasDir: args.atlas || args.vault || '',
-        repoSlug: args['repo-slug'] || '',
-        language: args.lang || args.language || '',
-        editorScheme: args.editor || '',
-        outputPath: args.out || '',
-        skipStale: Boolean(args['skip-stale']),
-      });
-      console.log(JSON.stringify(res, null, 2));
+      const { buildAtlasHtml } = await import('../scripts/build_html.mjs');
+      printJson(buildAtlasHtml({ ...commonOpts(args), outputPath: args.out || '', skipStale: Boolean(args['skip-stale']) }));
     } else if (cmd === 'recall') {
-      const ctx = resolveRepoContext(args.repo || process.cwd(), {
-        atlasDir: args.atlas || args.vault || '',
-        repoSlug: args['repo-slug'] || '',
-      });
-      const dataset = loadAtlasDataset({
-        repoPath: ctx.repoRoot,
-        atlasDir: ctx.atlasDir,
-        repoSlug: ctx.repoSlug,
-      });
+      const [{ resolveRepoContext }, { loadAtlasDataset }] = await Promise.all([
+        import('../scripts/config.mjs'),
+        import('../scripts/build_html.mjs'),
+      ]);
+      const base = commonOpts(args);
+      const ctx = resolveRepoContext(base.repoPath, { atlasDir: base.atlasDir, repoSlug: base.repoSlug });
+      const dataset = loadAtlasDataset({ repoPath: ctx.repoRoot, atlasDir: ctx.atlasDir, repoSlug: ctx.repoSlug, ctx });
       const q = (args.query || args._[1] || '').toLowerCase();
       const matched = q
-        ? dataset.nodes.filter((n) =>
-            [n.title, n.slug, n.summary, ...n.tags, ...n.sourceFiles, ...n.guardrails]
-              .join(' ')
-              .toLowerCase()
-              .includes(q)
-          )
+        ? dataset.nodes.filter((n) => [n.title, n.slug, n.summary, ...n.tags, ...n.sourceFiles, ...n.guardrails].join(' ').toLowerCase().includes(q))
         : dataset.nodes;
-
-      console.log(
-        JSON.stringify(
-          {
-            repoSlug: dataset.repoSlug,
-            repoAtlasDir: dataset.repoAtlasDir,
-            matchedCount: matched.length,
-            notes: matched.map((n) => ({
-              type: n.type,
-              status: n.status,
-              title: n.title,
-              relPath: n.relPath,
-              layers: n.layers,
-              stale: n.stale,
-              sourceFiles: n.sourceFiles,
-              guardrails: n.guardrails,
-              summary: n.summary,
-            })),
-          },
-          null,
-          2
-        )
-      );
+      printJson({
+        repoSlug: dataset.repoSlug,
+        repoAtlasDir: dataset.repoAtlasDir,
+        matchedCount: matched.length,
+        notes: matched.map(({ type, status, title, relPath, layers, stale, sourceFiles, guardrails, summary }) => ({
+          type, status, title, relPath, layers, stale, sourceFiles, guardrails, summary,
+        })),
+      });
     } else {
       console.error(`Unknown command: ${cmd}`);
       printHelp(false);

@@ -11,8 +11,8 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { getFileHotspots, getHeadShortSha, getRepoRoot, listRepoFilesFast, sanitizeSlug } from './lib/git.mjs';
+import { runCli } from './lib/shared.mjs';
 
 const IGNORE_DIRS = new Set([
   '.git',
@@ -1029,39 +1029,11 @@ export function scanRepo({ repoPath = process.cwd(), hotspotWindow = 40, deep = 
   };
 }
 
-function parseCliArgs(argv) {
-  const args = { _: [] };
-  for (let i = 0; i < argv.length; i += 1) {
-    const token = argv[i];
-    if (token.startsWith('--')) {
-      const key = token.slice(2);
-      const next = argv[i + 1];
-      if (!next || next.startsWith('--')) {
-        args[key] = true;
-      } else {
-        args[key] = next;
-        i += 1;
-      }
-    } else {
-      args._.push(token);
-    }
-  }
-  return args;
-}
-
-const isMain = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
-if (isMain) {
-  const args = parseCliArgs(process.argv.slice(2));
-  try {
-    const res = scanRepo({
-      repoPath: args.repo || args._[0] || process.cwd(),
-      hotspotWindow: args.window ? Number(args.window) : 40,
-      deep: Boolean(args.deep),
-      maxModules: args['max-modules'] ? Number(args['max-modules']) : 16,
-    });
-    console.log(JSON.stringify(res, null, 2));
-  } catch (err) {
-    console.error(err.message);
-    process.exit(1);
-  }
-}
+runCli(import.meta.url, (args) =>
+  scanRepo({
+    repoPath: args.repo || args._[0] || process.cwd(),
+    hotspotWindow: args.window ? Number(args.window) : 40,
+    deep: Boolean(args.deep),
+    maxModules: args['max-modules'] ? Number(args['max-modules']) : 16,
+  })
+);

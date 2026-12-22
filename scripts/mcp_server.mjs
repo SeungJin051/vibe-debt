@@ -16,6 +16,7 @@ import { buildAtlasHtml, loadAtlasDataset } from './build_html.mjs';
 import { checkAtlas } from './check_atlas.mjs';
 import { resolveRepoContext } from './config.mjs';
 import { buildDesk } from './desk.mjs';
+import { runCli } from './lib/shared.mjs';
 import { scanRepo } from './scan_repo.mjs';
 import { buildStudyPrompt } from './study_note.mjs';
 import { syncNoteBatch } from './sync_note.mjs';
@@ -615,39 +616,14 @@ export function startMcpServer({
   return dispatcher;
 }
 
-function parseCliArgs(argv) {
-  const args = { _: [] };
-  for (let i = 0; i < argv.length; i += 1) {
-    const token = argv[i];
-    if (token.startsWith('--')) {
-      const key = token.slice(2);
-      const next = argv[i + 1];
-      if (!next || next.startsWith('--')) {
-        args[key] = true;
-      } else {
-        args[key] = next;
-        i += 1;
-      }
-    } else {
-      args._.push(token);
-    }
-  }
-  return args;
-}
-
-const isMain = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
-if (isMain) {
-  const args = parseCliArgs(process.argv.slice(2));
+runCli(import.meta.url, (args) => {
   if (args['print-config']) {
     const target = typeof args['print-config'] === 'string' ? args['print-config'] : 'json';
-    console.log(
-      formatMcpConfig({
-        target,
-        repoPath: typeof args.repo === 'string' ? args.repo : '',
-        write: Boolean(args.write),
-      })
-    );
-    process.exit(0);
+    return formatMcpConfig({
+      target,
+      repoPath: typeof args.repo === 'string' ? args.repo : '',
+      write: Boolean(args.write),
+    });
   }
   startMcpServer({
     repoPath: args.repo || process.cwd(),
@@ -655,4 +631,4 @@ if (isMain) {
     repoSlug: args['repo-slug'] || '',
     allowWrite: Boolean(args.write),
   });
-}
+});

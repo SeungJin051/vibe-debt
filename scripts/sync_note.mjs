@@ -13,7 +13,6 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import {
   AUTO_END_MARKER,
   AUTO_START_MARKER,
@@ -25,53 +24,27 @@ import {
 } from './lib/frontmatter.mjs';
 import { getHeadShortSha, sanitizeSlug } from './lib/git.mjs';
 import { detectSecrets } from './lib/secrets.mjs';
+import {
+  normalizeKey as normalizeNoteKey,
+  runCli,
+  splitCsv,
+  TYPE_SUBDIRS,
+  VALID_NOTE_TYPES as VALID_TYPES,
+  VALID_STATUSES,
+  walkMarkdown,
+} from './lib/shared.mjs';
 import { isSubPath, resolveRepoContext } from './config.mjs';
-
-const VALID_TYPES = new Set([
-  'architecture',
-  'flow',
-  'module',
-  'infra',
-  'schema',
-  'pipeline',
-  'concept',
-]);
-const VALID_STATUSES = new Set(['draft', 'verified']);
-
-const TYPE_SUBDIRS = {
-  flow: 'flows',
-  module: 'modules',
-  infra: 'infra',
-  schema: 'schemas',
-  pipeline: 'pipelines',
-};
-
-function normalizeNoteKey(name) {
-  return String(name).replace(/\.md$/i, '').trim().toLowerCase();
-}
 
 export function collectKnownNoteKeys(repoAtlasDir, conceptsDir) {
   const keys = new Set();
-
-  function walk(dir) {
-    if (!fs.existsSync(dir)) return;
-    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
-      const full = path.join(dir, entry.name);
-      if (entry.isDirectory()) {
-        walk(full);
-      } else if (entry.isFile() && entry.name.endsWith('.md')) {
-        const base = entry.name.replace(/\.md$/i, '');
-        keys.add(normalizeNoteKey(base));
-        const rel = path.relative(repoAtlasDir, full).replace(/\\/g, '/').replace(/\.md$/i, '');
-        if (!rel.startsWith('..')) {
-          keys.add(normalizeNoteKey(rel));
-        }
-      }
+  for (const dir of [repoAtlasDir, conceptsDir]) {
+    for (const full of walkMarkdown(dir)) {
+      const base = path.basename(full, '.md');
+      keys.add(normalizeNoteKey(base));
+      const rel = path.relative(repoAtlasDir, full).replace(/\\/g, '/').replace(/\.md$/i, '');
+      if (!rel.startsWith('..')) keys.add(normalizeNoteKey(rel));
     }
   }
-
-  walk(repoAtlasDir);
-  walk(conceptsDir);
   return keys;
 }
 
@@ -541,102 +514,64 @@ export function syncNoteBatch({
   };
 }
 
-function parseCliArgs(argv) {
-  const args = { _: [] };
-  for (let i = 0; i < argv.length; i += 1) {
-    const token = argv[i];
-    if (token.startsWith('--')) {
-      const key = token.slice(2);
-      const next = argv[i + 1];
-      if (!next || next.startsWith('--')) {
-        args[key] = true;
-      } else {
-        args[key] = next;
-        i += 1;
-      }
-    } else {
-      args._.push(token);
-    }
-  }
-  return args;
-}
-
 function readStdinSync() {
   if (process.stdin.isTTY) return '';
   return fs.readFileSync(0, 'utf8');
 }
 
-function splitCsv(value) {
-  if (!value || typeof value !== 'string') return [];
-  return value.split(',').map((s) => s.trim()).filter(Boolean);
-}
-
-const isMain = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
-if (isMain) {
-  const args = parseCliArgs(process.argv.slice(2));
-  try {
-    if (args.batch) {
-      const rawJson = args.file
-        ? fs.readFileSync(path.resolve(args.file), 'utf8')
-        : readStdinSync();
-      if (!rawJson.trim()) {
-        throw new Error('No batch JSON provided. Pass --file <notes.json> or pipe a JSON array via stdin.');
-      }
-      const parsed = JSON.parse(rawJson);
-      const notes = Array.isArray(parsed) ? parsed : parsed.notes;
-      const result = syncNoteBatch({
-        repoPath: args.repo || process.cwd(),
-        atlasDir: args.atlas || args.vault || '',
-        repoSlug: args['repo-slug'] || '',
-        language: args.lang || args.language || '',
-        notes,
-        allowMissingFiles: Boolean(args['allow-missing-files']),
-        allowInsideRepo: Boolean(args['allow-inside-repo']),
-        allowSecrets: Boolean(args['allow-secrets']),
-        onlyMissing: Boolean(args['only-missing']),
-        generatedBy: typeof args['generated-by'] === 'string' ? args['generated-by'] : '',
-      });
-      console.log(JSON.stringify(result, null, 2));
-    } else {
-      const autoContent = args['body-file']
-        ? fs.readFileSync(path.resolve(args['body-file']), 'utf8')
-        : typeof args.body === 'string'
-          ? args.body
-          : readStdinSync();
-
-      if (!autoContent.trim()) {
-        throw new Error('No auto-block content provided. Pass --body-file <path>, --body "...", or pipe via stdin.');
-      }
-
-      const result = syncNote({
-        repoPath: args.repo || process.cwd(),
-        atlasDir: args.atlas || args.vault || '',
-        repoSlug: args['repo-slug'] || '',
-        language: args.lang || args.language || '',
-        type: args.type,
-        slug: args.slug || '',
-        title: args.title || '',
-        layer: splitCsv(args.layer),
-        provider: typeof args.provider === 'string' ? args.provider : '',
-        engine: typeof args.engine === 'string' ? args.engine : '',
-        region: typeof args.region === 'string' ? args.region : '',
-        env: typeof args.env === 'string' ? args.env : '',
-        trigger: typeof args.trigger === 'string' ? args.trigger : '',
-        sourceFiles: splitCsv(args['source-files']),
-        tags: splitCsv(args.tags),
-        status: typeof args.status === 'string' ? args.status : '',
-        generatedBy: typeof args['generated-by'] === 'string' ? args['generated-by'] : '',
-        autoContent,
-        allowMissingFiles: Boolean(args['allow-missing-files']),
-        allowInsideRepo: Boolean(args['allow-inside-repo']),
-        allowSecrets: Boolean(args['allow-secrets']),
-        onlyMissing: Boolean(args['only-missing']),
-      });
-
-      console.log(JSON.stringify(result, null, 2));
+runCli(import.meta.url, (args) => {
+  if (args.batch) {
+    const rawJson = args.file ? fs.readFileSync(path.resolve(args.file), 'utf8') : readStdinSync();
+    if (!rawJson.trim()) {
+      throw new Error('No batch JSON provided. Pass --file <notes.json> or pipe a JSON array via stdin.');
     }
-  } catch (err) {
-    console.error(err.message);
-    process.exit(1);
+    const parsed = JSON.parse(rawJson);
+    const notes = Array.isArray(parsed) ? parsed : parsed.notes;
+    return syncNoteBatch({
+      repoPath: args.repo || process.cwd(),
+      atlasDir: args.atlas || args.vault || '',
+      repoSlug: args['repo-slug'] || '',
+      language: args.lang || args.language || '',
+      notes,
+      allowMissingFiles: Boolean(args['allow-missing-files']),
+      allowInsideRepo: Boolean(args['allow-inside-repo']),
+      allowSecrets: Boolean(args['allow-secrets']),
+      onlyMissing: Boolean(args['only-missing']),
+      generatedBy: typeof args['generated-by'] === 'string' ? args['generated-by'] : '',
+    });
   }
-}
+
+  const autoContent = args['body-file']
+    ? fs.readFileSync(path.resolve(args['body-file']), 'utf8')
+    : typeof args.body === 'string'
+      ? args.body
+      : readStdinSync();
+  if (!autoContent.trim()) {
+    throw new Error('No auto-block content provided. Pass --body-file <path>, --body "...", or pipe via stdin.');
+  }
+
+  return syncNote({
+    repoPath: args.repo || process.cwd(),
+    atlasDir: args.atlas || args.vault || '',
+    repoSlug: args['repo-slug'] || '',
+    language: args.lang || args.language || '',
+    type: args.type,
+    slug: args.slug || '',
+    title: args.title || '',
+    layer: splitCsv(args.layer),
+    provider: typeof args.provider === 'string' ? args.provider : '',
+    engine: typeof args.engine === 'string' ? args.engine : '',
+    region: typeof args.region === 'string' ? args.region : '',
+    env: typeof args.env === 'string' ? args.env : '',
+    trigger: typeof args.trigger === 'string' ? args.trigger : '',
+    sourceFiles: splitCsv(args['source-files']),
+    tags: splitCsv(args.tags),
+    status: typeof args.status === 'string' ? args.status : '',
+    generatedBy: typeof args['generated-by'] === 'string' ? args['generated-by'] : '',
+    autoContent,
+    allowMissingFiles: Boolean(args['allow-missing-files']),
+    allowInsideRepo: Boolean(args['allow-inside-repo']),
+    allowSecrets: Boolean(args['allow-secrets']),
+    onlyMissing: Boolean(args['only-missing']),
+  });
+});
