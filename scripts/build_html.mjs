@@ -23,6 +23,7 @@ import {
 import { renderAtlasHtml } from './lib/atlas_template.mjs';
 import { checkStale } from './check_stale.mjs';
 import { resolveRepoContext } from './config.mjs';
+import { detectRepoProfile } from './scan_repo.mjs';
 
 export { renderAtlasHtml };
 
@@ -273,11 +274,39 @@ export function loadAtlasDataset({
   const keptIds = new Set(filteredNodes.map((n) => n.id));
   const filteredEdges = edges.filter((e) => keptIds.has(e.source) && keptIds.has(e.target));
 
+  const VALID_PROFILES = new Set(['frontend', 'backend', 'fullstack', 'library']);
+  const archPreload = preloadedRepoNotes.find((p) => p.data?.vibedebt_type === 'architecture' || path.basename(p.notePath) === '00-Architecture.md');
+  const explicitProfile = typeof archPreload?.data?.repo_profile === 'string' ? archPreload.data.repo_profile.trim().toLowerCase() : '';
+  let repoProfile = VALID_PROFILES.has(explicitProfile) ? explicitProfile : '';
+
+  if (!repoProfile && !skipStale && fs.existsSync(ctx.repoRoot)) {
+    try {
+      repoProfile = detectRepoProfile(ctx.repoRoot);
+      const hasRealSchema = filteredNodes.some((n) => n.type === 'schema' && (n.tableCount || 0) > 0);
+      const hasBeNode = filteredNodes.some((n) => n.type !== 'architecture' && (n.layers || []).includes('be'));
+      if (repoProfile === 'frontend' && hasRealSchema && hasBeNode) {
+        repoProfile = 'fullstack';
+      }
+    } catch {
+      repoProfile = '';
+    }
+  }
+  if (!repoProfile) {
+    const nonArch = filteredNodes.filter((n) => n.type !== 'architecture');
+    const hasFe = nonArch.some((n) => (n.layers || []).includes('fe'));
+    const hasBe = nonArch.some((n) => (n.layers || []).includes('be') || (n.type === 'schema' && (n.tableCount || 0) > 0));
+    if (hasFe && hasBe) repoProfile = 'fullstack';
+    else if (hasFe) repoProfile = 'frontend';
+    else if (hasBe) repoProfile = 'backend';
+    else repoProfile = 'fullstack';
+  }
+
   return {
     generatedAt: new Date().toISOString(),
     repoRoot: ctx.repoRoot,
     repoSlug: ctx.repoSlug,
     repoAtlasDir: ctx.repoAtlasDir,
+    repoProfile,
     language: ctx.language,
     editorScheme: ctx.editorScheme,
     liveApi: Boolean(liveApi),
@@ -331,6 +360,7 @@ export function buildAtlasHtml({
   return {
     outputPath: outPath,
     repoSlug: dataset.repoSlug,
+    repoProfile: dataset.repoProfile,
     language: dataset.language,
     stats: dataset.stats,
     unresolvedLinks: dataset.unresolvedLinks,

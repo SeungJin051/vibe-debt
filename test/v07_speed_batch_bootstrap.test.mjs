@@ -229,6 +229,58 @@ test('bootstrapAtlas builds a <2s skeleton with generated_by: bootstrap and neve
     assert.ok(schemaFiles.length >= 1);
     const schemaMd = fs.readFileSync(path.join(res.repoAtlasDir, 'schemas', schemaFiles[0]), 'utf8');
     assert.match(schemaMd, /generated_by:\s*bootstrap/);
+    assert.equal(res.scanSummary.repoProfile, 'backend');
+  } finally {
+    fs.rmSync(base, { recursive: true, force: true });
+  }
+});
+
+test('frontend repo detects repoProfile="frontend", ignores Zod/TS schemas/models as DBs, and renders FE lanes', () => {
+  const base = fs.mkdtempSync(path.join(os.tmpdir(), 'vibedebt-fe-profile-'));
+  const repo = path.join(base, 'fe-app');
+  const atlas = path.join(base, 'atlas');
+  try {
+    const files = {
+      'package.json': '{"name":"etl-platform-frontend","dependencies":{"react":"^19.0.0","react-dom":"^19.0.0","zod":"^3.23.0"},"devDependencies":{"vite":"^6.0.0"}}\n',
+      'index.html': '<!doctype html><html><body><div id="root"></div></body></html>\n',
+      'src/app/AppShell.tsx': 'export function AppShell() { return <main />; }\n',
+      'src/features/builder/WorkflowBuilder.tsx': 'export function WorkflowBuilder() { return <section />; }\n',
+      'src/api/client.ts': 'export async function apiFetch(url: string) { return fetch(url); }\n',
+      // Frontend Zod validation schema & TS view model containing "uuid" — must NOT produce a fake postgresql DB node!
+      'src/schemas/userSchema.ts': 'import { z } from "zod";\nexport const UserSchema = z.object({ id: z.string().uuid(), name: z.string() });\n',
+      'src/models/menuModel.ts': 'export interface MenuModel { id: string; label: string; }\n',
+      '.gitlab-ci.yml': 'stages:\n  - build\nbuild_fe:\n  stage: build\n  script:\n    - npm run build\n',
+    };
+    for (const [rel, content] of Object.entries(files)) {
+      const full = path.join(repo, rel);
+      fs.mkdirSync(path.dirname(full), { recursive: true });
+      fs.writeFileSync(full, content, 'utf8');
+    }
+    execFileSync('git', ['init'], { cwd: repo, stdio: 'ignore' });
+    execFileSync('git', ['config', 'user.email', 'test@example.com'], { cwd: repo, stdio: 'ignore' });
+    execFileSync('git', ['config', 'user.name', 'Test'], { cwd: repo, stdio: 'ignore' });
+    execFileSync('git', ['add', '.'], { cwd: repo, stdio: 'ignore' });
+    execFileSync('git', ['commit', '-m', 'init fe'], { cwd: repo, stdio: 'ignore' });
+
+    initRepoConfig({ repoPath: repo, atlasDir: atlas, language: 'ko' });
+    const scan = scanRepo({ repoPath: repo, deep: true });
+    assert.equal(scan.repoProfile, 'frontend');
+    assert.equal(scan.extractedSchemas.length, 0, 'Frontend Zod/TS schemas/models must not create DB schema nodes');
+
+    const boot = bootstrapAtlas({ repoPath: repo, atlasDir: atlas });
+    assert.equal(boot.scanSummary.repoProfile, 'frontend');
+    assert.equal(boot.scanSummary.schemas, 0);
+
+    const html = fs.readFileSync(boot.htmlPath, 'utf8');
+    assert.match(html, /"repoProfile":"frontend"/);
+    assert.match(html, /FLOW \/ ENTRY/);
+    assert.match(html, /FEATURES \/ UI/);
+    assert.match(html, /STATE \/ API/);
+    assert.match(html, /BUILD \/ CI/);
+
+    const scriptMatches = [...html.matchAll(/<script(?:\s[^>]*)?>([\s\S]*?)<\/script>/g)];
+    assert.equal(scriptMatches.length, 2);
+    assert.doesNotThrow(() => new Function(scriptMatches[1][1]));
   } finally {
     fs.rmSync(base, { recursive: true, force: true });
   }

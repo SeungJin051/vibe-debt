@@ -47,7 +47,13 @@ Run deep static extraction to get clusters, exported `file:line` symbols, HTTP/R
 node <plugin_root>/bin/vibedebt.mjs scan --deep --repo <repo_root>
 ```
 
-Use `scan --deep` to pick the **3–5 highest-impact end-to-end flows** (or the specific domain the user asked for). Read only the targeted entrypoint/boundary files (if your harness supports parallel read-only subagents, trace independent domains concurrently).
+Use `scan --deep` to check `repoProfile` (`frontend` | `backend` | `fullstack` | `library`) and pick the **3–5 highest-impact end-to-end flows** (or the specific domain the user asked for). Read only the targeted entrypoint/boundary files (if your harness supports parallel read-only subagents, trace independent domains concurrently).
+
+**Adapt ontology framing to `repoProfile`** (never force BE/DB terms onto a frontend-only repo):
+- `frontend`: focus on user flows (`entry`), UI feature/shell modules (`fe`), API client/auth/state/hooks (`boundary`), and build/CI (`infra`). Do **not** create fake `schema` notes for Zod/TS client types.
+- `backend`: focus on API/RPC entrypoints (`boundary`), domain services (`be`), real DB schemas (`schema`), and infra/CI (`infra`).
+- `fullstack`: map FE (`fe`), API/contract boundaries (`boundary`), BE services (`be`), and DB/infra/CI (`infra`).
+- `library`: map CLI/public API entry (`fe`), core engine (`be`), IO/adapters (`boundary`), and build/CI (`infra`).
 
 Read [references/note-schemas.md](./references/note-schemas.md) for the exact schemas (`## How It Works`, `## Execution Flow`, `## Connection Contracts`, `## Hidden Assumptions & Failure Modes`).
 

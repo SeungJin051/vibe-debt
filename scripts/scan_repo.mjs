@@ -164,9 +164,67 @@ function readSafeSnippet(repoRoot, rel, maxBytes = 80000) {
   }
 }
 
-function inferLayerFromDir(dir, files = [], isFrontendRepo = false) {
+export function detectRepoProfile(repoRoot, prelistedFiles = null) {
+  if (!repoRoot || !fs.existsSync(repoRoot)) return 'fullstack';
+  const files = prelistedFiles || listRepoFilesFast(repoRoot) || fallbackWalkFiles(repoRoot);
+  if (!files || files.length === 0) return 'library';
+
+  const pkgPaths = ['package.json', ...files.filter((f) => /^(apps|packages|services)\/[^/]+\/package\.json$/i.test(f)).slice(0, 4)];
+  let pkgText = '';
+  for (const rel of pkgPaths) {
+    const snippet = readSafeSnippet(repoRoot, rel, 16000);
+    if (snippet) pkgText += '\n' + snippet;
+  }
+
+  const uiFileCount = files.filter((f) => /\.(tsx|jsx|vue|svelte|astro)$/i.test(f)).length;
+  const hasIndexHtml = files.some((f) => /(^|\/)index\.html$/i.test(f));
+  const hasFePkg = /"(react|react-dom|react-native|expo|vue|nuxt|svelte|next|@angular\/core|solid-js|preact|astro)"/i.test(pkgText);
+  const hasViteWeb = /"vite"/i.test(pkgText) && (hasIndexHtml || uiFileCount > 0);
+  const hasFrontend = hasFePkg || hasViteWeb || uiFileCount >= 2;
+
+  const backendLangCount = files.filter(
+    (f) => /\.(go|rs|py|java|kt|rb|php|cs)$/i.test(f) && !isTestOrGeneratedFile(f)
+  ).length;
+  const hasBePkg = /"(express|fastify|koa|@nestjs\/core|hono|elysia|@trpc\/server|prisma|@prisma\/client|drizzle-orm|typeorm|sequelize|mongoose|pg|mysql2|better-sqlite3|firebase-admin)"/i.test(pkgText);
+  const hasServerRoutesDir = files.some((f) =>
+    /(^|\/)(app\/api|pages\/api|apps\/(api|server|backend)|services\/[^/]+|server|backend|cmd)\/.*\.(ts|js|mjs|cjs|py|go|rs|java|kt|rb)$/i.test(f)
+  );
+  const hasRealDbFile = files.some((f) => {
+    const low = f.toLowerCase();
+    return low.endsWith('.prisma') || low.endsWith('schema.rb') || low.endsWith('.sql');
+  });
+  const hasBackend = backendLangCount >= 2 || hasBePkg || hasServerRoutesDir || hasRealDbFile;
+
+  if (hasFrontend && hasBackend) return 'fullstack';
+  if (hasFrontend) return 'frontend';
+  if (hasBackend) return 'backend';
+  return 'library';
+}
+
+function inferLayerFromDir(dir, files = [], repoProfile = 'fullstack') {
   const lower = `${dir} ${files.slice(0, 8).join(' ')}`.toLowerCase();
   const hasUiFiles = files.some((f) => /\.(tsx|jsx|vue|svelte|css|scss)$/i.test(f));
+
+  if (repoProfile === 'frontend') {
+    if (/(^|\/|_|-)(infra|deploy|k8s|terraform|docker|build|ci|config|profiles?|targets?|scripts|vite|webpack)(\/|_| |-|$)/.test(lower)) {
+      return 'infra';
+    }
+    if (
+      /(^|\/|_|-)(api|client|auth|manifest|store|stores|state|hooks?|sdk|http|fetch|query|queries|services?|graphql|rpc|socket|cache|session|token)(\/|_| |-|$)/.test(lower) &&
+      !hasUiFiles
+    ) {
+      return 'boundary';
+    }
+    return 'fe';
+  }
+
+  if (repoProfile === 'library') {
+    if (/(^|\/|_|-)(infra|deploy|docker|ci|build|scripts)(\/|_| |-|$)/.test(lower)) return 'infra';
+    if (/(^|\/|_|-)(bin|cli|cmd|commands?|entry|public|index)(\/|_| |-|$)/.test(lower)) return 'fe';
+    if (/(^|\/|_|-)(adapters?|io|fs|http|client|plugins?|providers?|storage|transport)(\/|_| |-|$)/.test(lower)) return 'boundary';
+    return 'be';
+  }
+
   if (/(^|\/|_|-)(gateway|boundary|routes?|controllers?|handlers?|rpc|graphql|api|proxy|middleware|edge|auth|manifest|client)(\/|_| |-|$)/.test(lower) && !hasUiFiles) {
     return 'boundary';
   }
@@ -182,7 +240,7 @@ function inferLayerFromDir(dir, files = [], isFrontendRepo = false) {
   if (/(^|\/|_|-)(gateway|boundary|routes?|controllers?|handlers?|rpc|graphql|api|proxy|middleware|edge)(\/|_| |-|$)/.test(lower)) {
     return 'boundary';
   }
-  return isFrontendRepo ? 'fe' : 'be';
+  return 'be';
 }
 
 function clusterKeyForFile(rel) {
@@ -318,7 +376,7 @@ function extractRoutesFromCode(rel, content, clusterSlug) {
   return routes;
 }
 
-function extractModuleClustersAndRoutes(repoRoot, allFiles, maxModules = 16) {
+function extractModuleClustersAndRoutes(repoRoot, allFiles, maxModules = 16, repoProfile = 'fullstack') {
   const codeFiles = allFiles.filter((rel) => {
     const ext = path.extname(rel).toLowerCase();
     return CODE_EXTENSIONS.has(ext) && !isTestOrGeneratedFile(rel);
@@ -356,16 +414,6 @@ function extractModuleClustersAndRoutes(repoRoot, allFiles, maxModules = 16) {
   const fileToSlug = new Map();
   const dirToSlug = new Map();
 
-  // Detect frontend-only/frontend-heavy repos so UI modules don't fall back to 'be'.
-  const uiFileCount = codeFiles.filter((f) => /\.(tsx|jsx|vue|svelte)$/i.test(f)).length;
-  const hasBackendLang = allFiles.some((f) => /\.(go|rs|py|java|kt|rb|php)$/i.test(f));
-  let hasFrontendFramework = false;
-  const rootPkg = readSafeSnippet(repoRoot, 'package.json', 16000);
-  if (rootPkg && /"(react|vue|svelte|next|nuxt|vite|@angular\/core|solid-js)"/i.test(rootPkg)) {
-    hasFrontendFramework = true;
-  }
-  const isFrontendRepo = !hasBackendLang && (hasFrontendFramework || uiFileCount >= Math.max(2, codeFiles.length * 0.25));
-
   for (const [dir, files] of [...rawGroups.entries()].sort((a, b) => b[1].length - a[1].length || a[0].localeCompare(b[0]))) {
     let baseSlug = sanitizeSlug(dir.replace(/^(src|lib|app|internal|pkg)\//i, '').replace(/\//g, '-')) || 'core';
     if (baseSlug.length < 2) baseSlug = `mod-${baseSlug}`;
@@ -380,7 +428,7 @@ function extractModuleClustersAndRoutes(repoRoot, allFiles, maxModules = 16) {
     const cluster = {
       slug,
       dir,
-      layer: inferLayerFromDir(dir, files, isFrontendRepo),
+      layer: inferLayerFromDir(dir, files, repoProfile),
       fileCount: files.length,
       files: files.slice(0, 12),
       allFiles: files,
@@ -657,11 +705,21 @@ function parseJpaEntities(rel, content, tableMap) {
 
 function inferSchemaEngine(files, combinedText) {
   const joined = `${files.join(' ')} ${combinedText.slice(0, 4000)}`.toLowerCase();
-  if (/provider\s*=\s*"postgresql"|postgres|pgtable|serial|timestamptz|uuid/.test(joined)) return 'postgresql';
+  if (/provider\s*=\s*"postgresql"|postgres|pgtable|pg_catalog|timestamptz|bigserial|jsonb/.test(joined)) return 'postgresql';
   if (/provider\s*=\s*"mysql"|mysqltable|mariadb|auto_increment/.test(joined)) return 'mysql';
   if (/provider\s*=\s*"sqlite"|sqlitetable|sqlite/.test(joined)) return 'sqlite';
   if (/mongodb|mongoose/.test(joined)) return 'mongodb';
   return 'sql';
+}
+
+function hasRealDbDeclaration(rel, content) {
+  const lower = rel.toLowerCase();
+  if (lower.endsWith('.prisma') || lower.endsWith('schema.rb') || lower.endsWith('.sql')) {
+    return true;
+  }
+  return /\b(CREATE\s+TABLE|pgTable|mysqlTable|sqliteTable|@Entity|models\.Model|DeclarativeBase|declarative_base|mongoose\.Schema|new\s+Schema\s*\(|defineTable\s*\()/i.test(
+    content
+  );
 }
 
 function extractSchemas(repoRoot, schemaFiles) {
@@ -695,31 +753,37 @@ function extractSchemas(repoRoot, schemaFiles) {
   const out = [];
   for (const [bucketKey, files] of buckets.entries()) {
     const tableMap = new Map();
+    const verifiedFiles = [];
     let sampleText = '';
     for (const rel of files) {
       const content = readSafeSnippet(repoRoot, rel, 120000);
       if (!content) continue;
-      sampleText += '\n' + content.slice(0, 1500);
       const lower = rel.toLowerCase();
+      const beforeCount = tableMap.size;
       if (lower.endsWith('.prisma')) parsePrismaSchema(rel, content, tableMap);
       else if (lower.endsWith('.sql')) parseSqlSchema(rel, content, tableMap);
       else if (lower.endsWith('.ts') || lower.endsWith('.js')) parseDrizzleSchema(rel, content, tableMap);
       else if (lower.endsWith('.py')) parsePythonModels(rel, content, tableMap);
       else if (lower.endsWith('schema.rb')) parseRailsSchema(rel, content, tableMap);
       else if (lower.endsWith('.java') || lower.endsWith('.kt')) parseJpaEntities(rel, content, tableMap);
+
+      if (tableMap.size > beforeCount || hasRealDbDeclaration(rel, content)) {
+        verifiedFiles.push(rel);
+        sampleText += '\n' + content.slice(0, 1500);
+      }
     }
 
     const tables = [...tableMap.values()];
-    if (tables.length === 0 && files.length === 0) continue;
+    if (tables.length === 0 && verifiedFiles.length === 0) continue;
 
-    const engine = inferSchemaEngine(files, sampleText);
+    const engine = inferSchemaEngine(verifiedFiles, sampleText);
     const slug = sanitizeSlug(`schema-${bucketKey}`);
     const label = bucketKey === 'main-db' ? 'Main Database' : bucketKey.replace(/-/g, ' ');
     out.push({
       slug,
       title: `Schema: ${label} (${engine})`,
       engine,
-      sourceFiles: files.slice(0, 15),
+      sourceFiles: verifiedFiles.slice(0, 15),
       tableCount: tables.length,
       fkCount: tables.reduce((sum, t) => sum + t.fks.length, 0),
       tables,
@@ -928,10 +992,12 @@ export function scanRepo({ repoPath = process.cwd(), hotspotWindow = 40, deep = 
     .map(([dir, fileCount]) => ({ dir, fileCount }));
 
   const hotspots = getFileHotspots(repoRoot, hotspotWindow, 10);
+  const repoProfile = detectRepoProfile(repoRoot, files);
 
   const baseResult = {
     repoRoot,
     headCommit: getHeadShortSha(repoRoot),
+    repoProfile,
     totalFiles: files.length,
     stacks: [...stacks].sort(),
     manifests,
@@ -947,7 +1013,7 @@ export function scanRepo({ repoPath = process.cwd(), hotspotWindow = 40, deep = 
     return baseResult;
   }
 
-  const { moduleClusters, routes } = extractModuleClustersAndRoutes(repoRoot, files, maxModules);
+  const { moduleClusters, routes } = extractModuleClustersAndRoutes(repoRoot, files, maxModules, repoProfile);
   const extractedSchemas = extractSchemas(repoRoot, schemaFiles);
   const extractedPipelines = extractPipelines(repoRoot, pipelineFiles);
   const extractedInfra = extractInfra(repoRoot, infraFiles);

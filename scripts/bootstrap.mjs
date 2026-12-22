@@ -227,14 +227,15 @@ function buildArchitectureNote(scan, moduleNotes, schemaNotes, pipelineNotes, in
     ...scan.schemaFiles.slice(0, 2),
   ].slice(0, 10);
 
+  const profileLabel = scan.repoProfile || 'fullstack';
   const lines = [
     isKo ? '## 시스템 개요 (How It Works)' : '## How It Works',
     isKo
-      ? `- **${repoSlug}** 저장소의 초기 Atlas 스켈레톤입니다 (\`vibedebt bootstrap\`). 총 **${scan.totalFiles}개** 파일, 감지 스택: ${scan.stacks.length > 0 ? scan.stacks.map((s) => `\`${s}\``).join(', ') : '미감지'}.`
-      : `- Initial Atlas skeleton for **${repoSlug}** generated deterministically via \`vibedebt bootstrap\`. Total files: **${scan.totalFiles}**, detected stacks: ${scan.stacks.length > 0 ? scan.stacks.map((s) => `\`${s}\``).join(', ') : 'none'}.`,
+      ? `- **${repoSlug}** 저장소의 초기 Atlas 스켈레톤입니다 (\`vibedebt bootstrap\`, 프로필: \`${profileLabel}\`). 총 **${scan.totalFiles}개** 파일, 감지 스택: ${scan.stacks.length > 0 ? scan.stacks.map((s) => `\`${s}\``).join(', ') : '미감지'}.`
+      : `- Initial Atlas skeleton for **${repoSlug}** generated deterministically via \`vibedebt bootstrap\` (profile: \`${profileLabel}\`). Total files: **${scan.totalFiles}**, detected stacks: ${scan.stacks.length > 0 ? scan.stacks.map((s) => `\`${s}\``).join(', ') : 'none'}.`,
     isKo
-      ? `- 이 스켈레톤은 정적 코드/스키마/인프라 파싱으로 ~1-2초 만에 생성되었으며, \`vibedebt-map\`으로 핵심 실행 흐름(\`flow\`)을 추가하면 이해 부채를 빠르게 상환할 수 있습니다.`
-      : `- Generated in ~1-2s via static code/schema/infra extraction. Enrich core execution flows (\`flow\`) with \`vibedebt-map\` to pay down comprehension debt.`,
+      ? `- 이 스켈레톤은 정적 코드/스키마/인프라 파싱으로 ~1-2초 만에 생성되었으며, \`vibedebt-map\`으로 핵심 실행 흐름(\`flow\`)을 추가하면 구조를 빠르게 이해할 수 있습니다.`
+      : `- Generated in ~1-2s via static code/schema/infra extraction. Enrich core execution flows (\`flow\`) with \`vibedebt-map\` for deep architectural understanding.`,
   ];
 
   if (moduleNotes.length > 0) {
@@ -260,13 +261,20 @@ function buildArchitectureNote(scan, moduleNotes, schemaNotes, pipelineNotes, in
     );
   }
 
+  const archLayers =
+    profileLabel === 'frontend'
+      ? ['fe', 'boundary']
+      : profileLabel === 'library'
+        ? ['fe', 'be']
+        : ['boundary', 'be'];
+
   return {
     type: 'architecture',
     slug: '00-Architecture',
     title: `${repoSlug} Architecture`,
-    layer: ['boundary', 'be'],
+    layer: archLayers,
     sourceFiles: anchorFiles,
-    tags: ['bootstrap', 'architecture'],
+    tags: ['bootstrap', 'architecture', profileLabel],
     autoContent: lines.join('\n'),
   };
 }
@@ -356,6 +364,7 @@ export function bootstrapAtlas({
     force,
     elapsedMs: Date.now() - startedAt,
     scanSummary: {
+      repoProfile: scan.repoProfile,
       totalFiles: scan.totalFiles,
       stacks: scan.stacks,
       modules: moduleNotes.length,

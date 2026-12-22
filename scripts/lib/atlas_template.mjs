@@ -626,13 +626,36 @@ export function renderAtlasHtml(dataset) {
     architecture: { code: 'ARCH', icon: 'arch',     color: '#f4f4f5', ko: '아키텍처',  en: 'Architecture' },
   };
 
-  const LANES = [
-    { id: 'fe',       xBias: 150, ko: 'FE / Client',     en: 'FE / Client' },
-    { id: 'boundary', xBias: 360, ko: 'Boundary / API',  en: 'Boundary / API' },
-    { id: 'be',       xBias: 610, ko: 'BE / Domain',     en: 'BE / Domain' },
-    { id: 'infra',    xBias: 880, ko: 'Infra / DB / CI', en: 'Infra / DB / CI' },
-    { id: 'concept',  xBias: 610, ko: 'Concepts',        en: 'Concepts' },
-  ];
+  const PROFILE_LANES = {
+    frontend: [
+      { id: 'entry',   ko: 'FLOW / ENTRY',     en: 'FLOW / ENTRY' },
+      { id: 'feature', ko: 'FEATURES / UI',    en: 'FEATURES / UI' },
+      { id: 'client',  ko: 'STATE / API',      en: 'STATE / API' },
+      { id: 'ops',     ko: 'BUILD / CI',       en: 'BUILD / CI' },
+      { id: 'concept', ko: 'CONCEPTS',         en: 'CONCEPTS' },
+    ],
+    backend: [
+      { id: 'entry',   ko: 'API / ENTRY',      en: 'API / ENTRY' },
+      { id: 'domain',  ko: 'DOMAIN / SERVICE', en: 'DOMAIN / SERVICE' },
+      { id: 'data',    ko: 'DATA / DB',        en: 'DATA / DB' },
+      { id: 'ops',     ko: 'INFRA / CI',       en: 'INFRA / CI' },
+      { id: 'concept', ko: 'CONCEPTS',         en: 'CONCEPTS' },
+    ],
+    fullstack: [
+      { id: 'fe',       ko: 'FE / CLIENT',     en: 'FE / CLIENT' },
+      { id: 'boundary', ko: 'API / BOUNDARY',  en: 'API / BOUNDARY' },
+      { id: 'be',       ko: 'BE / DOMAIN',     en: 'BE / DOMAIN' },
+      { id: 'infra',    ko: 'INFRA / DB / CI', en: 'INFRA / DB / CI' },
+      { id: 'concept',  ko: 'CONCEPTS',        en: 'CONCEPTS' },
+    ],
+    library: [
+      { id: 'entry',   ko: 'CLI / PUBLIC API', en: 'CLI / PUBLIC API' },
+      { id: 'core',    ko: 'CORE ENGINE',      en: 'CORE ENGINE' },
+      { id: 'adapter', ko: 'ADAPTERS / IO',    en: 'ADAPTERS / IO' },
+      { id: 'ops',     ko: 'BUILD / CI',       en: 'BUILD / CI' },
+      { id: 'concept', ko: 'CONCEPTS',         en: 'CONCEPTS' },
+    ],
+  };
 
   const I18N = {
     ko: {
@@ -718,11 +741,48 @@ export function renderAtlasHtml(dataset) {
   const typeLabel = (tp) => (TYPE_META[tp] && TYPE_META[tp][state.lang]) || tp;
   const typeCode = (tp) => (TYPE_META[tp] && TYPE_META[tp].code) || String(tp || '').toUpperCase();
   const typeColor = (tp) => (TYPE_META[tp] && TYPE_META[tp].color) || '#d4d4d8';
+  function currentProfile() {
+    return PROFILE_LANES[DATA.repoProfile] ? DATA.repoProfile : 'fullstack';
+  }
+  function getProfileLanes() {
+    return PROFILE_LANES[currentProfile()];
+  }
 
   function primaryLayer(node) {
     if (node.type === 'concept') return 'concept';
-    if (node.type === 'infra' || node.type === 'schema' || node.type === 'pipeline') return 'infra';
+    const profile = currentProfile();
     const ls = (node.layers || []).map((x) => String(x).toLowerCase());
+    const hint = ((node.slug || '') + ' ' + (node.title || '') + ' ' + (node.sourceFiles || []).slice(0, 4).join(' ')).toLowerCase();
+
+    if (profile === 'frontend') {
+      if (node.type === 'flow') return 'entry';
+      if (
+        node.type === 'pipeline' || node.type === 'infra' || node.type === 'schema' ||
+        ls.includes('infra') || ls.includes('ops') || ls.includes('build') ||
+        /\b(build|target|profile|ci|deploy|docker|nginx|vite|webpack|config|eslint|tsconfig)\b/.test(hint)
+      ) return 'ops';
+      if (
+        ls.includes('boundary') || ls.includes('client') || ls.includes('state') || ls.includes('api') ||
+        /\b(api client|shared api|auth|manifest|menu access|store|state|hook|sdk|http|fetch|query|socket|cache|token|session)\b/.test(hint)
+      ) return 'client';
+      return 'feature';
+    }
+
+    if (profile === 'backend') {
+      if (node.type === 'schema' || ls.includes('data') || ls.includes('db')) return 'data';
+      if (node.type === 'pipeline' || node.type === 'infra' || ls.includes('infra') || ls.includes('ops')) return 'ops';
+      if (node.type === 'flow' || ls.includes('boundary') || ls.includes('api') || ls.includes('entry') || ls.includes('edge')) return 'entry';
+      return 'domain';
+    }
+
+    if (profile === 'library') {
+      if (node.type === 'pipeline' || node.type === 'infra' || node.type === 'schema' || ls.includes('infra') || ls.includes('ops')) return 'ops';
+      if (node.type === 'flow' || ls.includes('fe') || ls.includes('entry') || ls.includes('cli')) return 'entry';
+      if (ls.includes('boundary') || ls.includes('adapter') || ls.includes('io')) return 'adapter';
+      return 'core';
+    }
+
+    if (node.type === 'infra' || node.type === 'schema' || node.type === 'pipeline') return 'infra';
     if (ls.includes('fe') || ls.includes('client') || ls.includes('ui')) return 'fe';
     if (ls.includes('boundary') || ls.includes('api') || ls.includes('edge')) return 'boundary';
     if (ls.includes('infra') || ls.includes('db') || ls.includes('data')) return 'infra';
@@ -840,23 +900,23 @@ export function renderAtlasHtml(dataset) {
 
   let activeLaneGuides = [];
   function computeDynamicLanes(mapNodes) {
-    const laneOrder = ['fe', 'boundary', 'be', 'infra'];
-    const present = laneOrder.filter((id) => mapNodes.some((n) => n._layer === id));
+    const profileLanes = getProfileLanes();
+    const primaryLanes = profileLanes.filter((l) => l.id !== 'concept');
+    const present = primaryLanes.filter((l) => mapNodes.some((n) => n._layer === l.id));
     const laneX = {};
     if (present.length >= 2) {
       const spacing = present.length === 2 ? 420 : present.length === 3 ? 340 : 300;
       const startX = 180;
-      activeLaneGuides = present.map((id, idx) => {
-        const meta = LANES.find((l) => l.id === id) || { id, ko: id, en: id };
+      activeLaneGuides = present.map((meta, idx) => {
         const x = startX + idx * spacing;
-        laneX[id] = x;
+        laneX[meta.id] = x;
         return { ...meta, x };
       });
       laneX.concept = startX + ((present.length - 1) * spacing) / 2;
     } else {
       // Single-layer or homogeneous repo: pure organic ontology layout without forced lane headers
       activeLaneGuides = [];
-      for (const id of ['fe', 'boundary', 'be', 'infra', 'concept']) laneX[id] = 520;
+      for (const l of profileLanes) laneX[l.id] = 520;
     }
     return laneX;
   }
@@ -874,7 +934,7 @@ export function renderAtlasHtml(dataset) {
      ===================================================================== */
   let hasCustomLayout = false;
   function posStorageKey() {
-    return 'vibedebt-obs-pos-v71:' + (DATA.repoSlug || 'default');
+    return 'vibedebt-obs-pos-v72:' + currentProfile() + ':' + (DATA.repoSlug || 'default');
   }
   function loadSavedPositions() {
     try {
@@ -1027,9 +1087,9 @@ export function renderAtlasHtml(dataset) {
       });
     }
 
-    // Fallback: layer-ordered connected nodes (FE -> Boundary -> BE -> Infra)
+    // Fallback: layer-ordered connected nodes following active repoProfile lane order
     if (steps.length === 0) {
-      const ord = { fe: 0, boundary: 1, be: 2, infra: 3, concept: 4 };
+      const ord = Object.fromEntries(getProfileLanes().map((l, i) => [l.id, i]));
       const connected = [...new Set([...(flowNode.outgoingIds || []), ...(flowNode.incomingIds || [])])]
         .map((id) => nodeById.get(id))
         .filter((n) => n && n.type !== 'architecture' && n.type !== 'concept')
@@ -1304,7 +1364,7 @@ export function renderAtlasHtml(dataset) {
     const typeKeys = ['flow', 'module', 'schema', 'infra', 'pipeline', 'concept'];
 
     const html = [
-      '<div><div class="rail-label"><span>' + esc(t('views')) + '</span></div>' +
+      '<div><div class="rail-label"><span>' + esc(t('views')) + '</span><span class="rail-meta" style="text-transform:uppercase">' + esc(currentProfile()) + '</span></div>' +
         '<button class="rail-item ' + (state.view === 'ontology' ? 'active' : '') + '" data-rv="ontology">' +
           '<span class="rail-item-l">' + ic('graph', 'ic', 'var(--ink-3)') + '<span class="rail-title">' + esc(t('allObjects')) + '</span></span>' +
           '<span class="rail-meta">' + allNodes.length + '</span></button>' +
@@ -1513,16 +1573,16 @@ export function renderAtlasHtml(dataset) {
         '</div></div>'
       : '';
 
+    const legendTypes = ['flow', 'module', 'schema', 'infra', 'pipeline', 'concept'].filter((tp) => visNodes.some((n) => n.type === tp));
     stage.innerHTML =
       subbarHtml +
       '<div class="canvas-wrap" id="canvasWrap">' +
-        '<div class="canvas-legend">' +
-          '<span class="leg-item"><span class="legend-dot" style="background:' + typeColor('flow') + '"></span>' + esc(typeLabel('flow')) + '</span>' +
-          '<span class="leg-item"><span class="legend-dot" style="background:' + typeColor('module') + '"></span>' + esc(typeLabel('module')) + '</span>' +
-          '<span class="leg-item"><span class="legend-dot" style="background:' + typeColor('schema') + '"></span>' + esc(typeLabel('schema')) + '</span>' +
-          '<span class="leg-item"><span class="legend-dot" style="background:' + typeColor('pipeline') + '"></span>' + esc(typeLabel('pipeline')) + '</span>' +
-          (staleTotal > 0 ? '<span class="leg-item"><span class="leg-stale"></span>' + esc(t('filterStale')) + '</span>' : '') +
-        '</div>' +
+        (legendTypes.length || staleTotal > 0
+          ? '<div class="canvas-legend">' +
+              legendTypes.map((tp) => '<span class="leg-item"><span class="legend-dot" style="background:' + typeColor(tp) + '"></span>' + esc(typeLabel(tp)) + '</span>').join('') +
+              (staleTotal > 0 ? '<span class="leg-item"><span class="leg-stale"></span>' + esc(t('filterStale')) + '</span>' : '') +
+            '</div>'
+          : '') +
         '<svg class="onto-svg" id="ontoSvg">' +
           '<defs>' +
             '<marker id="arrBase" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="5" markerHeight="5" orient="auto"><path d="M 0 1 L 7 4 L 0 7 z" fill="rgba(212,212,216,0.42)" /></marker>' +
@@ -1764,7 +1824,7 @@ export function renderAtlasHtml(dataset) {
   function renderLinearList(stage) {
     const list = (DATA.nodes || []).filter((n) => n.type !== 'architecture' && state.enabledTypes.has(n.type));
     const groups = state.listGroupBy === 'layer'
-      ? LANES.map((lane) => ({ label: lane[state.lang], items: list.filter((n) => n._layer === lane.id) }))
+      ? getProfileLanes().map((lane) => ({ label: lane[state.lang], items: list.filter((n) => n._layer === lane.id) }))
       : ['flow', 'module', 'schema', 'infra', 'pipeline', 'concept'].map((tp) => ({ label: typeLabel(tp), items: list.filter((n) => n.type === tp) }));
 
     stage.innerHTML =
@@ -1804,12 +1864,12 @@ export function renderAtlasHtml(dataset) {
   }
 
   function renderCoverageMatrix(stage) {
-    const types = ['flow', 'module', 'schema', 'infra', 'pipeline', 'concept'];
     const allNodes = (DATA.nodes || []).filter((n) => n.type !== 'architecture');
+    const types = ['flow', 'module', 'schema', 'infra', 'pipeline', 'concept'].filter((tp) => allNodes.some((n) => n.type === tp));
     stage.innerHTML =
       '<div class="page-wrap"><h1 class="page-h1">' + esc(t('matrix')) + '</h1>' +
       '<div class="md-table-wrap"><table class="matrix-table"><thead><tr><th style="text-align:left">Layer</th>' + types.map((tp) => '<th>' + esc(typeLabel(tp)) + '</th>').join('') + '<th>Total</th></tr></thead><tbody>' +
-      LANES.map((lane) => {
+      getProfileLanes().map((lane) => {
         const row = allNodes.filter((n) => n._layer === lane.id);
         if (!row.length) return '';
         return '<tr><td style="text-align:left;font-weight:500;color:var(--ink-2)">' + esc(lane[state.lang]) + '</td>' +
