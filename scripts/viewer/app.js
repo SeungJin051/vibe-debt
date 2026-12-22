@@ -1168,7 +1168,7 @@
     const r = wrap.getBoundingClientRect();
     if (r.width < 10 || r.height < 10) return null;
 
-    // Account for left sidebar & right reading pane so focused nodes never hide behind either side panel.
+    // Account for left sidebar & right reading pane so focused flows never hide behind either side panel.
     const rail = document.getElementById('leftRail');
     const insp = document.getElementById('inspector');
     const railR = rail && !rail.classList.contains('collapsed') ? rail.getBoundingClientRect() : null;
@@ -1177,9 +1177,9 @@
     const visLeft = Math.max(0, (railR ? railR.right : 0) - r.left);
     const visRight = Math.min(r.width, (inspR && inspR.width > 1 ? inspR.left : window.innerWidth) - r.left);
     const rawW = Math.max(120, visRight - visLeft);
-    const padX = Math.min(36, Math.max(18, rawW * 0.06));
-    const padTop = isFlow ? 86 : 46;
-    const padBottom = isFlow ? 96 : 60;
+    const padX = Math.min(44, Math.max(24, rawW * 0.05));
+    const padTop = isFlow ? 92 : 62;
+    const padBottom = isFlow ? 104 : 68;
 
     const left = visLeft + padX;
     const right = Math.max(left + 80, visRight - padX);
@@ -1190,27 +1190,54 @@
     return { r, left, right, top, bottom, availW, availH, cx: (left + right) / 2, cy: (top + bottom) / 2 };
   }
 
-  function focusNodeOnCanvas(nodeId, animate = true, duration = 300) {
+  function focusNodeOnCanvas(nodeId, animate = true, duration = 320) {
     if (!nodeId) return;
     const isFlow = state.view === 'flow';
     const posMap = isFlow ? flowPos : state.view === 'ontology' ? obsPos : null;
     if (!posMap || !posMap.has(nodeId)) return;
     const vp = getSafeCanvasViewport(isFlow);
     if (!vp) return;
-    const p = posMap.get(nodeId);
-    const node = nodeById.get(nodeId);
-    const box = node ? measureNodeBox(node) : { w: 180, h: 48 };
-    const safeMaxScale = Math.min(
-      isFlow ? 1.18 : 1.15,
-      (vp.availW * 0.78) / Math.max(140, box.w),
-      (vp.availH * 0.72) / Math.max(60, box.h)
-    );
-    const desired = isFlow
-      ? (cam.scale < 0.85 ? 1.02 : cam.scale)
-      : (cam.scale < 0.8 ? 0.96 : cam.scale);
-    const ts = Math.max(0.42, Math.min(safeMaxScale, desired));
-    const tx = vp.cx - p.x * ts;
-    const ty = vp.cy - p.y * ts;
+
+    // Fit the whole connected flow/neighborhood (not just the single clicked node) so nothing clips off-screen.
+    const groupIds = new Set([nodeId]);
+    if (isFlow) {
+      const { steps } = getFlowPipelineData(state.activeFlowId);
+      const idx = steps.findIndex((st) => st.node.id === nodeId);
+      if (idx >= 0) {
+        if (idx > 0 && posMap.has(steps[idx - 1].node.id)) groupIds.add(steps[idx - 1].node.id);
+        if (idx + 1 < steps.length && posMap.has(steps[idx + 1].node.id)) groupIds.add(steps[idx + 1].node.id);
+      }
+    } else {
+      const visIds = new Set(visibleGraphNodes().map((n) => n.id));
+      for (const e of edgeList) {
+        if (!visIds.has(e.source) || !visIds.has(e.target)) continue;
+        if (e.source === nodeId && posMap.has(e.target)) groupIds.add(e.target);
+        else if (e.target === nodeId && posMap.has(e.source)) groupIds.add(e.source);
+      }
+    }
+
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    const extraY = isFlow ? 24 : 0;
+    for (const id of groupIds) {
+      const p = posMap.get(id);
+      if (!p) continue;
+      const n = nodeById.get(id);
+      const box = n ? measureNodeBox(n) : { w: 180, h: 48 };
+      const hw = box.w / 2, hh = box.h / 2 + extraY;
+      if (p.x - hw < x0) x0 = p.x - hw;
+      if (p.y - hh < y0) y0 = p.y - hh;
+      if (p.x + hw > x1) x1 = p.x + hw;
+      if (p.y + hh > y1) y1 = p.y + hh;
+    }
+    if (!Number.isFinite(x0)) return;
+
+    const pad = groupIds.size > 1 ? 48 : 80;
+    const bw = Math.max(220, x1 - x0 + pad);
+    const bh = Math.max(140, y1 - y0 + pad);
+    const maxScale = isFlow ? 1.12 : 1.08;
+    const ts = Math.max(0.24, Math.min(maxScale, Math.min(vp.availW / bw, vp.availH / bh)));
+    const tx = vp.cx - ((x0 + x1) / 2) * ts;
+    const ty = vp.cy - ((y0 + y1) / 2) * ts;
     if (animate) animateCameraTo(tx, ty, ts, duration);
     else { cancelCameraAnim(); cam.x = tx; cam.y = ty; cam.scale = ts; applyCamera(); }
   }
