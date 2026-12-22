@@ -24,6 +24,7 @@ import {
   splitAutoBlock,
 } from './lib/frontmatter.mjs';
 import { getHeadShortSha, sanitizeSlug } from './lib/git.mjs';
+import { detectSecrets } from './lib/secrets.mjs';
 import { isSubPath, resolveRepoContext } from './config.mjs';
 
 const VALID_TYPES = new Set([
@@ -138,13 +139,24 @@ function buildInitialBody({ type, title, autoContent, language = 'en' }) {
   return `# ${heading}\n\n${AUTO_START_MARKER}\n${autoContent.trim()}\n${AUTO_END_MARKER}\n\n${humanTemplate}\n`;
 }
 
-/**
- * Sync (create or safely merge) a single vibedebt Atlas note.
- */
-export function syncNote({
-  repoPath = process.cwd(),
-  atlasDir = '',
-  repoSlug = '',
+function assertNoSecrets(text, label, allowSecrets = false) {
+  if (allowSecrets) return;
+  const findings = detectSecrets(text);
+  if (findings.length > 0) {
+    const summary = findings
+      .slice(0, 5)
+      .map((f) => `${f.id}@line:${f.line} (${f.preview})`)
+      .join(', ');
+    throw new Error(
+      `Secret leak guard blocked writing ${label}: detected ${findings.length} potential secret(s): ${summary}. List secret env var names only, or pass --allow-secrets to override.`
+    );
+  }
+}
+
+function writeNoteWithContext({
+  ctx,
+  headCommit,
+  today,
   type,
   slug = '',
   title = '',
@@ -157,28 +169,22 @@ export function syncNote({
   sourceFiles = [],
   tags = [],
   status = '',
-  language = '',
+  generatedBy = '',
   autoContent = '',
   allowMissingFiles = false,
-  allowInsideRepo = false,
-} = {}) {
-  const ctx = resolveRepoContext(repoPath, {
-    atlasDir: atlasDir || undefined,
-    repoSlug: repoSlug || undefined,
-    language: language || undefined,
-  });
-
+  allowSecrets = false,
+  onlyMissing = false,
+}) {
   if (status && !VALID_STATUSES.has(status)) {
     throw new Error(`Invalid status "${status}". Must be "draft" or "verified".`);
   }
 
-  if (!allowInsideRepo && isSubPath(ctx.repoRoot, ctx.atlasDir)) {
-    throw new Error(
-      `Zero-footprint guard: refusing to write Atlas (${ctx.atlasDir}) inside repository (${ctx.repoRoot}).`
-    );
-  }
+  const label = slug || title || type || 'note';
+  assertNoSecrets(`${title || ''}\n${autoContent || ''}`, label, allowSecrets);
 
-  const normalizedSourceFiles = [...new Set(sourceFiles.map((f) => f.trim().replace(/\\/g, '/')).filter(Boolean))];
+  const normalizedSourceFiles = [
+    ...new Set((Array.isArray(sourceFiles) ? sourceFiles : []).map((f) => String(f).trim().replace(/\\/g, '/')).filter(Boolean)),
+  ];
 
   // Prove-it check: verify every source_files entry exists on disk in repoRoot.
   if (type !== 'concept' && !allowMissingFiles && normalizedSourceFiles.length > 0) {
@@ -200,28 +206,49 @@ export function syncNote({
     conceptsDir: ctx.conceptsDir,
   });
 
+  if (onlyMissing && fs.existsSync(notePath)) {
+    const existingRaw = fs.readFileSync(notePath, 'utf8');
+    const parsed = parseFrontmatter(existingRaw);
+    const links = extractWikilinks(existingRaw);
+    return {
+      action: 'skipped',
+      notePath,
+      repoSlug: ctx.repoSlug,
+      language: ctx.language,
+      status: parsed.data.status || 'draft',
+      generatedBy: parsed.data.generated_by || '',
+      sourceCommit: parsed.data.source_commit || '',
+      sourceFilesCount: Array.isArray(parsed.data.source_files) ? parsed.data.source_files.length : 0,
+      links,
+      unresolvedLinks: [],
+    };
+  }
+
   fs.mkdirSync(path.dirname(notePath), { recursive: true });
 
-  const today = new Date().toISOString().slice(0, 10);
-  const headCommit = type === 'concept' ? '' : getHeadShortSha(ctx.repoRoot);
-
-  const normalizedLayers = [...new Set(layer.map((l) => l.trim().toLowerCase()).filter(Boolean))];
+  const commitSha = type === 'concept' ? '' : headCommit;
+  const normalizedLayers = [
+    ...new Set((Array.isArray(layer) ? layer : []).map((l) => String(l).trim().toLowerCase()).filter(Boolean)),
+  ];
   if (normalizedLayers.length === 0 && (type === 'infra' || type === 'schema' || type === 'pipeline')) {
     normalizedLayers.push('infra');
   }
-  const normalizedTags = [...new Set(tags.map((t) => t.trim().toLowerCase()).filter(Boolean))];
+  const normalizedTags = [
+    ...new Set((Array.isArray(tags) ? tags : []).map((t) => String(t).trim().toLowerCase()).filter(Boolean)),
+  ];
 
   const extraMeta = {
-    ...(provider ? { provider: provider.trim() } : {}),
-    ...(engine ? { engine: engine.trim() } : {}),
-    ...(region ? { region: region.trim() } : {}),
-    ...(env ? { env: env.trim() } : {}),
-    ...(trigger ? { trigger: trigger.trim() } : {}),
+    ...(provider ? { provider: String(provider).trim() } : {}),
+    ...(engine ? { engine: String(engine).trim() } : {}),
+    ...(region ? { region: String(region).trim() } : {}),
+    ...(env ? { env: String(env).trim() } : {}),
+    ...(trigger ? { trigger: String(trigger).trim() } : {}),
   };
 
   let action = 'created';
   let finalMarkdown = '';
   let finalStatus = status || 'draft';
+  let finalGeneratedBy = generatedBy ? String(generatedBy).trim() : '';
 
   if (fs.existsSync(notePath)) {
     action = 'updated';
@@ -241,15 +268,24 @@ export function syncNote({
       finalStatus = parsed.data.status || 'draft';
     }
 
+    if (!finalGeneratedBy) {
+      if (parsed.data.generated_by === 'bootstrap' && autoChanged) {
+        finalGeneratedBy = 'ai';
+      } else if (parsed.data.generated_by) {
+        finalGeneratedBy = parsed.data.generated_by;
+      }
+    }
+
     const mergedData = {
       ...parsed.data,
       vibedebt_type: type,
       status: finalStatus,
+      ...(finalGeneratedBy ? { generated_by: finalGeneratedBy } : {}),
       ...(type !== 'concept' ? { repo: ctx.repoSlug } : {}),
       ...(normalizedLayers.length > 0 ? { layer: normalizedLayers } : {}),
       ...extraMeta,
       ...(type !== 'concept' ? { source_files: normalizedSourceFiles } : {}),
-      ...(headCommit ? { source_commit: headCommit } : {}),
+      ...(commitSha ? { source_commit: commitSha } : {}),
       updated_at: today,
       ...(normalizedTags.length > 0 ? { tags: normalizedTags } : {}),
     };
@@ -265,11 +301,12 @@ export function syncNote({
     const initialData = {
       vibedebt_type: type,
       status: finalStatus,
+      ...(finalGeneratedBy ? { generated_by: finalGeneratedBy } : {}),
       ...(type !== 'concept' ? { repo: ctx.repoSlug } : {}),
       ...(normalizedLayers.length > 0 ? { layer: normalizedLayers } : {}),
       ...extraMeta,
       ...(type !== 'concept' ? { source_files: normalizedSourceFiles } : {}),
-      ...(headCommit ? { source_commit: headCommit } : {}),
+      ...(commitSha ? { source_commit: commitSha } : {}),
       updated_at: today,
       ...(finalStatus === 'verified' ? { verified_at: today } : {}),
       ...(normalizedTags.length > 0 ? { tags: normalizedTags } : {}),
@@ -282,11 +319,6 @@ export function syncNote({
   fs.writeFileSync(notePath, finalMarkdown, 'utf8');
 
   const links = extractWikilinks(finalMarkdown);
-  let unresolvedLinks = [];
-  if (links.length > 0) {
-    const knownKeys = collectKnownNoteKeys(ctx.repoAtlasDir, ctx.conceptsDir);
-    unresolvedLinks = links.filter((link) => !knownKeys.has(normalizeNoteKey(link)));
-  }
 
   return {
     action,
@@ -294,10 +326,218 @@ export function syncNote({
     repoSlug: ctx.repoSlug,
     language: ctx.language,
     status: finalStatus,
-    sourceCommit: headCommit,
+    generatedBy: finalGeneratedBy,
+    sourceCommit: commitSha,
     sourceFilesCount: normalizedSourceFiles.length,
     links,
-    unresolvedLinks,
+    unresolvedLinks: [],
+  };
+}
+
+/**
+ * Sync (create or safely merge) a single vibedebt Atlas note.
+ */
+export function syncNote({
+  repoPath = process.cwd(),
+  atlasDir = '',
+  repoSlug = '',
+  type,
+  slug = '',
+  title = '',
+  layer = [],
+  provider = '',
+  engine = '',
+  region = '',
+  env = '',
+  trigger = '',
+  sourceFiles = [],
+  tags = [],
+  status = '',
+  generatedBy = '',
+  language = '',
+  autoContent = '',
+  allowMissingFiles = false,
+  allowInsideRepo = false,
+  allowSecrets = false,
+  onlyMissing = false,
+} = {}) {
+  const ctx = resolveRepoContext(repoPath, {
+    atlasDir: atlasDir || undefined,
+    repoSlug: repoSlug || undefined,
+    language: language || undefined,
+  });
+
+  if (!allowInsideRepo && isSubPath(ctx.repoRoot, ctx.atlasDir)) {
+    throw new Error(
+      `Zero-footprint guard: refusing to write Atlas (${ctx.atlasDir}) inside repository (${ctx.repoRoot}).`
+    );
+  }
+
+  const today = new Date().toISOString().slice(0, 10);
+  const headCommit = type === 'concept' ? '' : getHeadShortSha(ctx.repoRoot);
+
+  const result = writeNoteWithContext({
+    ctx,
+    headCommit,
+    today,
+    type,
+    slug,
+    title,
+    layer,
+    provider,
+    engine,
+    region,
+    env,
+    trigger,
+    sourceFiles,
+    tags,
+    status,
+    generatedBy,
+    autoContent,
+    allowMissingFiles,
+    allowSecrets,
+    onlyMissing,
+  });
+
+  if (result.links.length > 0) {
+    const knownKeys = collectKnownNoteKeys(ctx.repoAtlasDir, ctx.conceptsDir);
+    result.unresolvedLinks = result.links.filter((link) => !knownKeys.has(normalizeNoteKey(link)));
+  }
+
+  return result;
+}
+
+/**
+ * Sync multiple Atlas notes in a single batch call.
+ * Resolves repo context and git HEAD once, validates secrets & source files up front,
+ * writes all notes, and resolves [[Wikilinks]] across the full resulting Atlas in one pass.
+ */
+export function syncNoteBatch({
+  repoPath = process.cwd(),
+  atlasDir = '',
+  repoSlug = '',
+  language = '',
+  notes = [],
+  allowMissingFiles = false,
+  allowInsideRepo = false,
+  allowSecrets = false,
+  onlyMissing = false,
+  generatedBy = '',
+} = {}) {
+  if (!Array.isArray(notes) || notes.length === 0) {
+    throw new Error('syncNoteBatch requires a non-empty array of note descriptors.');
+  }
+
+  const ctx = resolveRepoContext(repoPath, {
+    atlasDir: atlasDir || undefined,
+    repoSlug: repoSlug || undefined,
+    language: language || undefined,
+  });
+
+  if (!allowInsideRepo && isSubPath(ctx.repoRoot, ctx.atlasDir)) {
+    throw new Error(
+      `Zero-footprint guard: refusing to write Atlas (${ctx.atlasDir}) inside repository (${ctx.repoRoot}).`
+    );
+  }
+
+  // Up-front validation so batches fail fast before writing partial files.
+  for (let idx = 0; idx < notes.length; idx += 1) {
+    const n = notes[idx] || {};
+    const label = n.slug || n.title || n.type || `notes[${idx}]`;
+    const body = typeof n.autoContent === 'string' ? n.autoContent : typeof n.body === 'string' ? n.body : '';
+    if (!body.trim()) {
+      throw new Error(`Note "${label}" is missing autoContent/body.`);
+    }
+    if (!VALID_TYPES.has(n.type)) {
+      throw new Error(`Note "${label}" has invalid type "${n.type}".`);
+    }
+    if (n.status && !VALID_STATUSES.has(n.status)) {
+      throw new Error(`Note "${label}" has invalid status "${n.status}".`);
+    }
+    assertNoSecrets(`${n.title || ''}\n${body}`, label, Boolean(allowSecrets || n.allowSecrets));
+
+    const srcFiles = Array.isArray(n.sourceFiles)
+      ? n.sourceFiles
+      : Array.isArray(n.source_files)
+        ? n.source_files
+        : [];
+    if (n.type !== 'concept' && !allowMissingFiles && !n.allowMissingFiles && srcFiles.length > 0) {
+      const missing = srcFiles
+        .map((f) => String(f).trim().replace(/\\/g, '/'))
+        .filter((f) => f && !fs.existsSync(path.join(ctx.repoRoot, f)));
+      if (missing.length > 0) {
+        throw new Error(
+          `Source file verification failed for "${label}" — files do not exist in ${ctx.repoRoot}: ${missing.join(', ')}`
+        );
+      }
+    }
+  }
+
+  const today = new Date().toISOString().slice(0, 10);
+  const headCommit = getHeadShortSha(ctx.repoRoot);
+  const results = [];
+
+  for (const n of notes) {
+    const body = typeof n.autoContent === 'string' ? n.autoContent : n.body || '';
+    const srcFiles = Array.isArray(n.sourceFiles)
+      ? n.sourceFiles
+      : Array.isArray(n.source_files)
+        ? n.source_files
+        : typeof n.sourceFiles === 'string'
+          ? splitCsv(n.sourceFiles)
+          : [];
+    const layer = Array.isArray(n.layer) ? n.layer : typeof n.layer === 'string' ? splitCsv(n.layer) : [];
+    const tags = Array.isArray(n.tags) ? n.tags : typeof n.tags === 'string' ? splitCsv(n.tags) : [];
+
+    const item = writeNoteWithContext({
+      ctx,
+      headCommit,
+      today,
+      type: n.type,
+      slug: n.slug || '',
+      title: n.title || '',
+      layer,
+      provider: n.provider || '',
+      engine: n.engine || '',
+      region: n.region || '',
+      env: n.env || '',
+      trigger: n.trigger || '',
+      sourceFiles: srcFiles,
+      tags,
+      status: n.status || '',
+      generatedBy: n.generatedBy || n.generated_by || generatedBy || '',
+      autoContent: body,
+      allowMissingFiles: Boolean(allowMissingFiles || n.allowMissingFiles),
+      allowSecrets: Boolean(allowSecrets || n.allowSecrets),
+      onlyMissing: Boolean(onlyMissing || n.onlyMissing),
+    });
+    results.push(item);
+  }
+
+  // Resolve wikilinks once across all created + existing notes.
+  const knownKeys = collectKnownNoteKeys(ctx.repoAtlasDir, ctx.conceptsDir);
+  const allUnresolved = new Set();
+  for (const item of results) {
+    item.unresolvedLinks = item.links.filter((link) => !knownKeys.has(normalizeNoteKey(link)));
+    for (const u of item.unresolvedLinks) allUnresolved.add(u);
+  }
+
+  const counts = {
+    created: results.filter((r) => r.action === 'created').length,
+    updated: results.filter((r) => r.action === 'updated').length,
+    skipped: results.filter((r) => r.action === 'skipped').length,
+  };
+
+  return {
+    repoSlug: ctx.repoSlug,
+    atlasDir: ctx.atlasDir,
+    repoAtlasDir: ctx.repoAtlasDir,
+    language: ctx.language,
+    sourceCommit: headCommit,
+    total: results.length,
+    counts,
+    unresolvedLinks: [...allUnresolved].sort(),
+    results,
   };
 }
 
@@ -335,39 +575,66 @@ const isMain = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPat
 if (isMain) {
   const args = parseCliArgs(process.argv.slice(2));
   try {
-    const autoContent = args['body-file']
-      ? fs.readFileSync(path.resolve(args['body-file']), 'utf8')
-      : typeof args.body === 'string'
-        ? args.body
+    if (args.batch) {
+      const rawJson = args.file
+        ? fs.readFileSync(path.resolve(args.file), 'utf8')
         : readStdinSync();
+      if (!rawJson.trim()) {
+        throw new Error('No batch JSON provided. Pass --file <notes.json> or pipe a JSON array via stdin.');
+      }
+      const parsed = JSON.parse(rawJson);
+      const notes = Array.isArray(parsed) ? parsed : parsed.notes;
+      const result = syncNoteBatch({
+        repoPath: args.repo || process.cwd(),
+        atlasDir: args.atlas || args.vault || '',
+        repoSlug: args['repo-slug'] || '',
+        language: args.lang || args.language || '',
+        notes,
+        allowMissingFiles: Boolean(args['allow-missing-files']),
+        allowInsideRepo: Boolean(args['allow-inside-repo']),
+        allowSecrets: Boolean(args['allow-secrets']),
+        onlyMissing: Boolean(args['only-missing']),
+        generatedBy: typeof args['generated-by'] === 'string' ? args['generated-by'] : '',
+      });
+      console.log(JSON.stringify(result, null, 2));
+    } else {
+      const autoContent = args['body-file']
+        ? fs.readFileSync(path.resolve(args['body-file']), 'utf8')
+        : typeof args.body === 'string'
+          ? args.body
+          : readStdinSync();
 
-    if (!autoContent.trim()) {
-      throw new Error('No auto-block content provided. Pass --body-file <path>, --body "...", or pipe via stdin.');
+      if (!autoContent.trim()) {
+        throw new Error('No auto-block content provided. Pass --body-file <path>, --body "...", or pipe via stdin.');
+      }
+
+      const result = syncNote({
+        repoPath: args.repo || process.cwd(),
+        atlasDir: args.atlas || args.vault || '',
+        repoSlug: args['repo-slug'] || '',
+        language: args.lang || args.language || '',
+        type: args.type,
+        slug: args.slug || '',
+        title: args.title || '',
+        layer: splitCsv(args.layer),
+        provider: typeof args.provider === 'string' ? args.provider : '',
+        engine: typeof args.engine === 'string' ? args.engine : '',
+        region: typeof args.region === 'string' ? args.region : '',
+        env: typeof args.env === 'string' ? args.env : '',
+        trigger: typeof args.trigger === 'string' ? args.trigger : '',
+        sourceFiles: splitCsv(args['source-files']),
+        tags: splitCsv(args.tags),
+        status: typeof args.status === 'string' ? args.status : '',
+        generatedBy: typeof args['generated-by'] === 'string' ? args['generated-by'] : '',
+        autoContent,
+        allowMissingFiles: Boolean(args['allow-missing-files']),
+        allowInsideRepo: Boolean(args['allow-inside-repo']),
+        allowSecrets: Boolean(args['allow-secrets']),
+        onlyMissing: Boolean(args['only-missing']),
+      });
+
+      console.log(JSON.stringify(result, null, 2));
     }
-
-    const result = syncNote({
-      repoPath: args.repo || process.cwd(),
-      atlasDir: args.atlas || args.vault || '',
-      repoSlug: args['repo-slug'] || '',
-      language: args.lang || args.language || '',
-      type: args.type,
-      slug: args.slug || '',
-      title: args.title || '',
-      layer: splitCsv(args.layer),
-      provider: typeof args.provider === 'string' ? args.provider : '',
-      engine: typeof args.engine === 'string' ? args.engine : '',
-      region: typeof args.region === 'string' ? args.region : '',
-      env: typeof args.env === 'string' ? args.env : '',
-      trigger: typeof args.trigger === 'string' ? args.trigger : '',
-      sourceFiles: splitCsv(args['source-files']),
-      tags: splitCsv(args.tags),
-      status: typeof args.status === 'string' ? args.status : '',
-      autoContent,
-      allowMissingFiles: Boolean(args['allow-missing-files']),
-      allowInsideRepo: Boolean(args['allow-inside-repo']),
-    });
-
-    console.log(JSON.stringify(result, null, 2));
   } catch (err) {
     console.error(err.message);
     process.exit(1);

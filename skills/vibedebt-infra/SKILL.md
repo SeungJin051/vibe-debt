@@ -15,100 +15,49 @@ with zero bytes added to the team repository.
 
 ## Rules (Non-Negotiable)
 
-1. **Zero-footprint**: Never create any Atlas file inside the target repository. Always write via `bin/vibedebt.mjs sync-note` to the external Atlas path.
-2. **Strict secret redaction**: Never copy secret values, API keys, passwords, JWTs, database connection strings with credentials, or private internal IPs into Atlas notes. List secret *names* only (e.g., `DATABASE_URL`, `AWS_ROLE_ARN`).
-3. **Declarative-first honesty**: Clearly distinguish repo-declared facts (anchored to `nginx.conf`, `schema.prisma`, `terraform/*.tf`, `.github/workflows/*.yml`, etc.) from manual runtime notes. Never fabricate regions, table counts, or cloud specs not evidenced in files (or explicitly supplied by the user).
-4. **Prove every anchor**: Every path passed in `--source-files` must exist on disk.
+1. **Zero-footprint**: Never create any Atlas file inside the target repository. Always write via `bin/vibedebt.mjs sync-batch` or `sync-note` to the external Atlas path.
+2. **Strict secret redaction**: Never copy secret values, API keys, passwords, JWTs, database connection strings with credentials, or private internal IPs into Atlas notes. List secret *names* only (e.g., `DATABASE_URL`, `AWS_ROLE_ARN`). `sync-note`/`sync-batch` hard-block secret patterns.
+3. **Declarative-first honesty**: Clearly distinguish repo-declared facts (anchored to `nginx.conf`, `schema.prisma`, `terraform/*.tf`, `.github/workflows/*.yml`, etc.) from manual runtime notes. Never fabricate regions, table counts, or cloud specs not evidenced in files.
+4. **1–3 Schema Note Cap**: Bundle tables into 1–3 logical `schema` notes (preserving all tables and FKs inside the `## Tables` Markdown table) so the Atlas graph stays clean while the SVG ERD shows the full data model.
 5. **Language (`en` | `ko`)**: Respect the repo's configured `language` or match the user's prompt language while preserving YAML frontmatter keys and `## Guardrails` headings.
 
-## What to Scan (Read-Only)
+## Fast Path (Deterministic Bootstrap + Enrich)
 
-Start with the deterministic fast scanner to list all infra, schema, and pipeline files in <200ms:
+### 1. Run `bootstrap` or `scan --deep`
+`vibedebt bootstrap` automatically extracts Prisma, SQL, Drizzle, SQLAlchemy/Django, JPA, Rails schemas, GitHub Actions/GitLab/Jenkins/CloudBuild pipelines, and Docker/Nginx/K8s/Terraform topology in <2s:
 
 ```bash
-node <plugin_root>/bin/vibedebt.mjs scan --repo <repo_root>
+node <plugin_root>/bin/vibedebt.mjs bootstrap --repo <repo_root>
+node <plugin_root>/bin/vibedebt.mjs scan --deep --repo <repo_root>
 ```
 
-Inspect the returned `infraFiles`, `schemaFiles`, and `pipelineFiles`:
-- **Edge & Runtime (`--type infra`)**: `nginx*.conf`, `Caddyfile`, `traefik*.yml`, `Dockerfile*`, `docker-compose*.yml`, `k8s/**/*.yaml`, `helm/**`, `terraform/**/*.tf`, `serverless.yml`, `fly.toml`, `vercel.json`, `railway.json`
-- **Database Schema (`--type schema`)**: `prisma/schema.prisma`, `drizzle/**/*.ts`, `migrations/**/*.sql`, `alembic/**`, `db/schema.rb`, `typeorm`/`sqlalchemy`/`jpa` entity models
-- **CI/CD Pipelines (`--type pipeline`)**: `.github/workflows/*.yml`, `.gitlab-ci.yml`, `Jenkinsfile`, `.circleci/config.yml`, `cloudbuild.yaml`
+### 2. Enrich with `Connection Contracts` & `Hidden Assumptions & Failure Modes` via `sync-batch`
+Read the key infra/schema/pipeline files returned in `scan --deep` and enrich the notes with failure modes (connection pool limits, migration locking, rollback traps, timeout mismatches) in a single `sync-batch` call:
 
-## Procedure
+- **`schema` notes**: Keep the `## Tables` table (`| Table | PK | Key Columns | Relations (FK) |`) with `col -> target_table.target_col` FKs so `atlas.html` renders the interactive SVG ERD automatically.
+- **`pipeline` notes**: Keep the `## Stages` table (`| Stage | Condition | Runs / Tools | Target |`) so `atlas.html` renders the visual pipeline track automatically.
+- **`infra` notes**: Include `## Topology & Runtime`, `## Connection Contracts`, and `## Hidden Assumptions & Failure Modes`.
 
-### 1. Sync `infra` notes (Edge, Compute, Regions, Cache)
 ```bash
-node <plugin_root>/bin/vibedebt.mjs sync-note \
-  --repo <repo_root> \
-  --type infra \
-  --slug edge-nginx-runtime \
-  --title "Infra: Nginx Edge & EKS Runtime" \
-  --layer boundary,infra \
-  --provider "nginx / eks" \
-  --region "ap-northeast-2" \
-  --env "prod" \
-  --source-files "deploy/nginx.conf,deploy/k8s/deployment.yaml" \
-  --tags "infra,nginx,region" \
-  --no-html <<'EOF'
-## Topology & Routing
-...
+node <plugin_root>/bin/vibedebt.mjs sync-batch --repo <repo_root> <<'EOF'
+[
+  {
+    "type": "schema",
+    "slug": "schema-main-db",
+    "title": "Schema: PostgreSQL Main DB",
+    "layer": ["infra"],
+    "engine": "postgresql-16",
+    "sourceFiles": ["prisma/schema.prisma"],
+    "tags": ["database", "postgres", "erd"],
+    "autoContent": "## How It Works\n...\n\n## Tables\n| Table | PK | Key Columns | Relations (FK) |\n|---|---|---|---|\n| `users` | `id (uuid)` | `email`, `org_id` | `org_id -> organizations.id` |\n\n## Connection Contracts\n| Target | Contract / Purpose | Failure Mode | Anchor |\n|---|---|---|---|..."
+  }
+]
 EOF
 ```
 
-### 2. Sync `schema` notes (DB Engine, Table Count, FK ERD)
-Include a Markdown table whose first column header is `Table` (or `테이블`) and fourth column lists foreign keys as `col -> target_table.target_col` so `atlas.html` compiles an interactive SVG ERD automatically:
-
+### 3. Verify Hygiene
 ```bash
-node <plugin_root>/bin/vibedebt.mjs sync-note \
-  --repo <repo_root> \
-  --type schema \
-  --slug postgres-main-db \
-  --title "Schema: PostgreSQL Main DB" \
-  --layer infra \
-  --engine "postgresql-16" \
-  --region "ap-northeast-2" \
-  --env "prod" \
-  --source-files "prisma/schema.prisma" \
-  --tags "database,postgres,erd" \
-  --no-html <<'EOF'
-## Tables
-| Table | PK | Key Columns | Relations (FK) |
-|---|---|---|---|
-| `organizations` | `id (uuid)` | `slug`, `plan`, `region` | — |
-| `users` | `id (uuid)` | `email`, `org_id`, `role` | `org_id -> organizations.id` |
-
-## Accessing Modules
-- [[gateway-router]] reads/writes `users` and `organizations`.
-EOF
+node <plugin_root>/bin/vibedebt.mjs check --repo <repo_root>
 ```
 
-### 3. Sync `pipeline` notes (CI/CD Stages)
-Include a Markdown table whose first column header is `Stage` (or `단계`) so `atlas.html` renders the visual pipeline stage track automatically:
-
-```bash
-node <plugin_root>/bin/vibedebt.mjs sync-note \
-  --repo <repo_root> \
-  --type pipeline \
-  --slug github-actions-deploy \
-  --title "Pipeline: GitHub Actions CI/CD" \
-  --layer infra \
-  --provider "github-actions" \
-  --region "ap-northeast-2" \
-  --trigger "push(main), pull_request" \
-  --source-files ".github/workflows/deploy.yml" \
-  --tags "cicd,github-actions,deploy" \
-  --no-html <<'EOF'
-## Stages
-| Stage | Condition | Runs / Tools | Target |
-|---|---|---|---|
-| `Lint & Typecheck` | `PR, push` | `pnpm lint && tsc --noEmit` | `ubuntu-latest` |
-| `Rolling Deploy` | `push(main)` | `helm upgrade` -> [[edge-nginx-runtime]] | `prod (ap-northeast-2)` |
-EOF
-```
-
-### 4. Rebuild `atlas.html`
-```bash
-node <plugin_root>/bin/vibedebt.mjs build --repo <repo_root>
-```
-
-Report the synced `infra` / `schema` / `pipeline` notes, total table & FK count, detected regions, any unresolved `[[Wikilinks]]`, and the updated `atlas.html` path.
+Report the synced `infra` / `schema` / `pipeline` notes, total table & FK count, detected regions, `check` status, and the updated `atlas.html` path.

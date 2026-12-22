@@ -98,7 +98,7 @@ export function getDiffFilesSince(cwd, fromCommit, { ignoreWhitespace = true } =
  */
 export function getWorkingTreeChangedFiles(cwd, { ignoreWhitespace = true } = {}) {
   try {
-    const out = execFileSync('git', ['status', '--porcelain', '-uall'], {
+    const out = execFileSync('git', ['status', '--porcelain', '--untracked-files=normal'], {
       cwd,
       encoding: 'utf8',
       stdio: ['ignore', 'pipe', 'pipe'],

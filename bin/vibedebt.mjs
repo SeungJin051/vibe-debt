@@ -1,22 +1,26 @@
 #!/usr/bin/env node
 /**
  * Unified zero-dependency CLI entrypoint for vibedebt.
- * Human commands (porcelain): vibedebt (auto-init + live Atlas) | setup | study | status | verify
- * Agent/plumbing commands (`vibedebt help --all`): init | scan | stale | sync-note | takeaway | guardrail | build | serve | recall
+ * Human commands (porcelain): vibedebt | bootstrap | desk | check | setup | study | status | verify | mcp
+ * Agent/plumbing commands (`vibedebt help --all`): init | scan | stale | sync-note | sync-batch | takeaway | guardrail | build | serve | recall
  */
 
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
-import { initRepoConfig, resolveRepoContext } from '../scripts/config.mjs';
-import { syncNote } from '../scripts/sync_note.mjs';
-import { addGuardrail, addTakeaway, verifyNote } from '../scripts/verify_note.mjs';
-import { checkStale } from '../scripts/check_stale.mjs';
+import { bootstrapAtlas } from '../scripts/bootstrap.mjs';
 import { buildAtlasHtml, loadAtlasDataset } from '../scripts/build_html.mjs';
+import { checkAtlas, formatCheckReport } from '../scripts/check_atlas.mjs';
+import { checkStale } from '../scripts/check_stale.mjs';
+import { initRepoConfig, resolveRepoContext } from '../scripts/config.mjs';
+import { buildDesk, formatDeskReport } from '../scripts/desk.mjs';
+import { formatMcpConfig, startMcpServer } from '../scripts/mcp_server.mjs';
 import { scanRepo } from '../scripts/scan_repo.mjs';
 import { startAtlasServer } from '../scripts/serve_atlas.mjs';
 import { setupAgents } from '../scripts/setup_agents.mjs';
 import { buildStudyPrompt, detectAvailableTutors, runTutorCli } from '../scripts/study_note.mjs';
+import { syncNote, syncNoteBatch } from '../scripts/sync_note.mjs';
+import { addGuardrail, addTakeaway, verifyNote } from '../scripts/verify_note.mjs';
 
 function parseArgs(argv) {
   const args = { _: [] };
@@ -50,13 +54,18 @@ function readStdinSync() {
   return fs.readFileSync(0, 'utf8');
 }
 
-function openBrowser(url) {
+function openBrowser(url, { appWindow = false } = {}) {
   if (process.env.CI || process.env.VIBEDEBT_NO_OPEN === '1') return false;
   let cmd = '';
   let args = [];
   if (process.platform === 'darwin') {
-    cmd = 'open';
-    args = [url];
+    if (appWindow) {
+      cmd = 'open';
+      args = ['-na', 'Google Chrome', '--args', `--app=${url}`];
+    } else {
+      cmd = 'open';
+      args = [url];
+    }
   } else if (process.platform === 'win32') {
     cmd = 'cmd';
     args = ['/c', 'start', '', url];
@@ -78,46 +87,56 @@ function openBrowser(url) {
 
 function printHelp(showAll = false) {
   if (!showAll) {
-    console.log(`vibedebt v0.6.0 — Zero-footprint architecture atlas & comprehension debt tracker
+    console.log(`vibedebt v0.7.0 — Zero-footprint architecture atlas & comprehension debt tracker
 
 Quick Start:
   vibedebt                     Open live Atlas for current repo (auto-init + browser + live-reload)
+  vibedebt bootstrap           Generate 2-second Atlas skeleton (modules, DB schemas, CI/CD, infra)
+  vibedebt desk                Daily debt triage: stale notes, active guardrails, top 3 study queue
+  vibedebt check               Audit Atlas links, file:line anchors, markers, and secret leaks
   vibedebt setup               Link skills into detected AI agents (Antigravity / Claude / Codex / Cursor)
   vibedebt study [<slug>]      Get a quiz-free 2-min briefing prompt (or --run with any local AI CLI)
   vibedebt status              Check draft count and git-verified stale notes
   vibedebt verify <slug>       Mark a note owned (verified) without touching its text
+  vibedebt mcp                 Start zero-dep stdio MCP server (read-only by default; --print-config)
 
 Options for default launch:
   --lang <en|ko>               Atlas UI & template language
   --editor <vscode|cursor>     Click file:line anchors to open in IDE
   --tutor <auto|claude|codex|gemini|custom>   Default AI CLI for Study panel
+  --app                        Open Atlas in a dedicated chromeless browser window (macOS Chrome)
   --no-open                    Start live server without opening browser
 
 Run "vibedebt help --all" to see all agent & plumbing commands.`);
     return;
   }
 
-  console.log(`vibedebt v0.6.0 — Full CLI Reference (Human + Agent Plumbing)
+  console.log(`vibedebt v0.7.0 — Full CLI Reference (Human + Agent Plumbing)
 
 Human Commands:
   vibedebt [open] [--repo <dir>] [--port <4173>] [--lang <en|ko>] [--editor <vscode|cursor>]
-                  [--tutor <auto|claude|codex|gemini|custom>] [--tutor-cmd "<cmd>"] [--no-open]
+                  [--tutor <auto|claude|codex|gemini|custom>] [--tutor-cmd "<cmd>"] [--app] [--no-open]
+  vibedebt bootstrap [--repo <dir>] [--atlas <dir>] [--lang <en|ko>] [--max-modules <16>] [--force] [--no-html]
+  vibedebt desk [--repo <dir>] [--atlas <dir>] [--limit <3>] [--json]
+  vibedebt check [--repo <dir>] [--atlas <dir>] [--strict] [--json]
   vibedebt setup [--agents <antigravity,claude,codex,cursor>] [--dry-run] [--json]
   vibedebt study [<slug-or-title>] [--lang <en|ko>] [--question "..."] [--run]
                  [--tutor <auto|claude|codex|gemini|custom>] [--tutor-cmd "<cmd>"]
   vibedebt status [--repo <dir>] [--atlas <dir>]
   vibedebt verify [<slug-or-title> | --all] [--unverify] [--include-concepts] [--no-html]
+  vibedebt mcp [--repo <dir>] [--atlas <dir>] [--write] [--print-config <claude|codex|cursor|antigravity|json>]
 
 Agent & Plumbing Commands:
   vibedebt init [--repo <dir>] [--atlas <dir>] [--slug <name>] [--lang <en|ko>]
                 [--editor <vscode|cursor>] [--tutor <...>] [--tutor-cmd "<cmd>"]
-  vibedebt scan [--repo <dir>] [--window <commits>]
+  vibedebt scan [--repo <dir>] [--window <commits>] [--deep] [--max-modules <16>]
   vibedebt stale [--repo <dir>] [--atlas <dir>]
   vibedebt sync-note --type <architecture|flow|module|infra|schema|pipeline|concept> --title <title>
                      [--slug <slug>] [--layer <fe,be,boundary,infra>] [--source-files <a,b>]
                      [--provider <name>] [--engine <db>] [--region <region>] [--env <prod>] [--trigger <expr>]
-                     [--tags <t1,t2>] [--status <draft|verified>] [--lang <en|ko>]
-                     [--body-file <file>] [--no-html]
+                     [--tags <t1,t2>] [--status <draft|verified>] [--generated-by <ai|bootstrap>] [--lang <en|ko>]
+                     [--body-file <file>] [--only-missing] [--allow-secrets] [--no-html]
+  vibedebt sync-batch [--repo <dir>] [--file <notes.json>] [--only-missing] [--allow-secrets] [--no-html]
   vibedebt takeaway <slug-or-title> "<summary>" [--verify] [--no-html]
   vibedebt guardrail <slug-or-title> <rule> [--no-html]
   vibedebt build [--repo <dir>] [--atlas <dir>] [--repo-slug <slug>] [--lang <en|ko>] [--editor <scheme>] [--out <file>]
@@ -141,7 +160,8 @@ function formatSetupSummary(res) {
   }
   const tutors = (res.availableTutors || []).map((t) => t.id).join(', ');
   lines.push(`Detected local tutor CLIs: ${tutors || 'none (Copy Study Prompt works with any AI)'}`);
-  lines.push('Next step: cd into any repo and run `vibedebt`.');
+  lines.push('MCP server: run `vibedebt mcp --print-config claude|codex|cursor|antigravity` for zero-dep setup.');
+  lines.push('Next step: cd into any repo and run `vibedebt bootstrap && vibedebt`.');
   return lines.join('\n');
 }
 
@@ -204,7 +224,7 @@ if (cmd === 'help' || args.help || args.h) {
       });
 
       if (isDefaultLaunch && !args['no-open']) {
-        openBrowser(url);
+        openBrowser(url, { appWindow: Boolean(args.app) });
       }
 
       console.log(`vibedebt Atlas → ${url}`);
@@ -233,12 +253,80 @@ if (cmd === 'help' || args.help || args.h) {
         allowInsideRepo: Boolean(args['allow-inside-repo']),
       });
       console.log(JSON.stringify(res, null, 2));
+    } else if (cmd === 'bootstrap') {
+      const repoPath = args.repo || args._[1] || process.cwd();
+      const atlasDir = args.atlas || args.vault || '';
+      const repoSlug = args['repo-slug'] || '';
+      const preCtx = resolveRepoContext(repoPath, { atlasDir, repoSlug });
+      if (!preCtx.configured && !atlasDir && !repoSlug) {
+        initRepoConfig({
+          repoPath,
+          language: args.lang || args.language || '',
+          allowInsideRepo: Boolean(args['allow-inside-repo']),
+        });
+      }
+      const res = bootstrapAtlas({
+        repoPath,
+        atlasDir,
+        repoSlug,
+        language: args.lang || args.language || '',
+        force: Boolean(args.force),
+        allowInsideRepo: Boolean(args['allow-inside-repo']),
+        skipHtml: Boolean(args['no-html']),
+        maxModules: args['max-modules'] ? Number(args['max-modules']) : 16,
+      });
+      console.log(JSON.stringify(res, null, 2));
     } else if (cmd === 'scan') {
       const res = scanRepo({
         repoPath: args.repo || args._[1] || process.cwd(),
         hotspotWindow: args.window ? Number(args.window) : 40,
+        deep: Boolean(args.deep),
+        maxModules: args['max-modules'] ? Number(args['max-modules']) : 16,
       });
       console.log(JSON.stringify(res, null, 2));
+    } else if (cmd === 'check') {
+      const report = checkAtlas({
+        repoPath: args.repo || args._[1] || process.cwd(),
+        atlasDir: args.atlas || args.vault || '',
+        repoSlug: args['repo-slug'] || '',
+        strict: Boolean(args.strict),
+      });
+      if (args.json) {
+        console.log(JSON.stringify(report, null, 2));
+      } else {
+        console.log(formatCheckReport(report));
+      }
+      process.exit(report.ok ? 0 : 1);
+    } else if (cmd === 'desk') {
+      const desk = buildDesk({
+        repoPath: args.repo || args._[1] || process.cwd(),
+        atlasDir: args.atlas || args.vault || '',
+        repoSlug: args['repo-slug'] || '',
+        limit: args.limit ? Number(args.limit) : 3,
+      });
+      if (args.json) {
+        console.log(JSON.stringify(desk, null, 2));
+      } else {
+        console.log(formatDeskReport(desk));
+      }
+    } else if (cmd === 'mcp') {
+      if (args['print-config']) {
+        const target = typeof args['print-config'] === 'string' ? args['print-config'] : 'json';
+        console.log(
+          formatMcpConfig({
+            target,
+            repoPath: typeof args.repo === 'string' ? args.repo : '',
+            write: Boolean(args.write),
+          })
+        );
+        process.exit(0);
+      }
+      startMcpServer({
+        repoPath: args.repo || process.cwd(),
+        atlasDir: args.atlas || args.vault || '',
+        repoSlug: args['repo-slug'] || '',
+        allowWrite: Boolean(args.write),
+      });
     } else if (cmd === 'status' || cmd === 'stale') {
       const res = checkStale({
         repoPath: args.repo || process.cwd(),
@@ -274,9 +362,12 @@ if (cmd === 'help' || args.help || args.h) {
         sourceFiles: splitCsv(args['source-files']),
         tags: splitCsv(args.tags),
         status: typeof args.status === 'string' ? args.status : '',
+        generatedBy: typeof args['generated-by'] === 'string' ? args['generated-by'] : '',
         autoContent,
         allowMissingFiles: Boolean(args['allow-missing-files']),
         allowInsideRepo: Boolean(args['allow-inside-repo']),
+        allowSecrets: Boolean(args['allow-secrets']),
+        onlyMissing: Boolean(args['only-missing']),
       });
 
       let htmlRes = null;
@@ -291,6 +382,40 @@ if (cmd === 'help' || args.help || args.h) {
       }
 
       console.log(JSON.stringify({ ...syncRes, atlasHtml: htmlRes?.outputPath || null }, null, 2));
+    } else if (cmd === 'sync-batch') {
+      const rawJson = args.file
+        ? fs.readFileSync(path.resolve(args.file), 'utf8')
+        : readStdinSync();
+      if (!rawJson.trim()) {
+        throw new Error('No batch JSON provided. Pass --file <notes.json> or pipe a JSON array via stdin.');
+      }
+      const parsed = JSON.parse(rawJson);
+      const notes = Array.isArray(parsed) ? parsed : parsed.notes;
+      const batchRes = syncNoteBatch({
+        repoPath: args.repo || process.cwd(),
+        atlasDir: args.atlas || args.vault || '',
+        repoSlug: args['repo-slug'] || '',
+        language: args.lang || args.language || '',
+        notes,
+        allowMissingFiles: Boolean(args['allow-missing-files']),
+        allowInsideRepo: Boolean(args['allow-inside-repo']),
+        allowSecrets: Boolean(args['allow-secrets']),
+        onlyMissing: Boolean(args['only-missing']),
+        generatedBy: typeof args['generated-by'] === 'string' ? args['generated-by'] : '',
+      });
+
+      let htmlRes = null;
+      if (!args['no-html']) {
+        htmlRes = buildAtlasHtml({
+          repoPath: args.repo || process.cwd(),
+          atlasDir: args.atlas || args.vault || '',
+          repoSlug: batchRes.repoSlug,
+          language: args.lang || args.language || '',
+          editorScheme: args.editor || '',
+        });
+      }
+
+      console.log(JSON.stringify({ ...batchRes, atlasHtml: htmlRes?.outputPath || null }, null, 2));
     } else if (cmd === 'study') {
       const ctx = resolveRepoContext(args.repo || process.cwd(), {
         atlasDir: args.atlas || args.vault || '',

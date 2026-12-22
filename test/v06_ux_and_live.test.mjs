@@ -58,7 +58,7 @@ test('setupAgents auto-detects installed agent dirs, symlinks skills idempotentl
 
 test('vibedebt --help shows clean porcelain commands while help --all exposes plumbing', () => {
   const shortHelp = execFileSync(process.execPath, [CLI_PATH, '--help'], { encoding: 'utf8' });
-  assert.match(shortHelp, /vibedebt v0\.6\.0/);
+  assert.match(shortHelp, /vibedebt v0\.7\.0/);
   assert.match(shortHelp, /vibedebt setup/);
   assert.match(shortHelp, /vibedebt help --all/);
   assert.doesNotMatch(shortHelp, /sync-note/);

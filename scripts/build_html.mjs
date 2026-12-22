@@ -9,6 +9,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
+  extractConnectionContracts,
+  extractFlowSteps,
   extractGuardrails,
   extractHumanSections,
   extractPipelineStages,
@@ -146,9 +148,12 @@ export function loadAtlasDataset({
     const staleInfo = staleMap.get(relPath) || null;
     const status = data.status === 'verified' ? 'verified' : 'draft';
     const verifiedAt = typeof data.verified_at === 'string' ? data.verified_at : '';
+    const generatedBy = typeof data.generated_by === 'string' && data.generated_by.trim() ? data.generated_by.trim() : 'ai';
 
     const schemaGraph = type === 'schema' ? extractSchemaGraph(autoMarkdown) : null;
     const pipelineStages = type === 'pipeline' ? extractPipelineStages(autoMarkdown) : [];
+    const rawFlowSteps = type === 'flow' ? extractFlowSteps(autoMarkdown) : [];
+    const rawContracts = extractConnectionContracts(autoMarkdown);
     const parsedTableCount = schemaGraph ? schemaGraph.tables.length : 0;
     const declaredTableCount = data.table_count ? Number(data.table_count) : 0;
     const tableCount = parsedTableCount || (Number.isFinite(declaredTableCount) ? declaredTableCount : 0);
@@ -162,6 +167,7 @@ export function loadAtlasDataset({
       type,
       status,
       verifiedAt,
+      generatedBy,
       title,
       summary: extractSummaryLine(autoMarkdown, title),
       layers,
@@ -173,6 +179,8 @@ export function loadAtlasDataset({
       tableCount,
       schemaGraph,
       pipelineStages,
+      flowSteps: rawFlowSteps,
+      connectionContracts: rawContracts,
       tags,
       sourceFiles,
       sourceCommit: data.source_commit || '',
@@ -210,11 +218,25 @@ export function loadAtlasDataset({
   for (const node of nodes) {
     node.outgoingIds = [];
     node.incomingIds = [];
+    // Resolve targetId on flowSteps & connectionContracts for direct UI jumping
+    node.flowSteps = (node.flowSteps || []).map((st) => ({
+      ...st,
+      targetId: st.target ? keyToId.get(normalizeKey(st.target)) || '' : '',
+    }));
+    node.connectionContracts = (node.connectionContracts || []).map((cc) => ({
+      ...cc,
+      targetId: cc.target ? keyToId.get(normalizeKey(cc.target)) || '' : '',
+    }));
   }
 
   const nodeById = new Map(nodes.map((n) => [n.id, n]));
 
   for (const node of nodes) {
+    const contractByTargetId = new Map(
+      (node.connectionContracts || [])
+        .filter((cc) => cc.targetId)
+        .map((cc) => [cc.targetId, cc])
+    );
     for (const link of node.rawLinks) {
       const targetId = keyToId.get(normalizeKey(link));
       if (!targetId) {
@@ -225,7 +247,14 @@ export function loadAtlasDataset({
       const edgeKey = `${node.id}->${targetId}`;
       if (!edgeSet.has(edgeKey)) {
         edgeSet.add(edgeKey);
-        edges.push({ source: node.id, target: targetId });
+        const cc = contractByTargetId.get(targetId) || null;
+        edges.push({
+          source: node.id,
+          target: targetId,
+          contract: cc?.contract || '',
+          failure: cc?.failure || '',
+          anchor: cc?.anchor || '',
+        });
         node.outgoingIds.push(targetId);
         nodeById.get(targetId).incomingIds.push(node.id);
       }

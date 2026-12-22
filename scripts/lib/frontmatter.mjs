@@ -97,6 +97,7 @@ export function parseFrontmatter(markdown) {
 const PREFERRED_KEY_ORDER = [
   'vibedebt_type',
   'status',
+  'generated_by',
   'repo',
   'layer',
   'provider',
@@ -430,6 +431,114 @@ export function extractFileLineAnchors(markdown) {
     }
   }
   return anchors;
+}
+
+/**
+ * Extract ordered execution steps from `## Execution Flow` (or Korean equivalent)
+ * numbered lists, capturing referenced [[slug]], first `file:line` anchor, and text.
+ */
+export function extractFlowSteps(markdown) {
+  const lines = String(markdown || '').replace(/\r\n/g, '\n').split('\n');
+  const steps = [];
+  let inFlowSection = false;
+
+  for (const rawLine of lines) {
+    const trimmed = rawLine.trim();
+    if (/^##\s+/.test(trimmed)) {
+      const heading = trimmed.replace(/^##\s+/, '').toLowerCase();
+      inFlowSection =
+        heading.includes('execution flow') ||
+        heading.includes('flow') ||
+        heading.includes('실행 흐름') ||
+        heading.includes('실행 경로');
+      continue;
+    }
+    if (!inFlowSection) continue;
+    const stepMatch = trimmed.match(/^(\d+)\.\s+(.+)$/);
+    if (!stepMatch) continue;
+
+    const text = stepMatch[2].trim();
+    const links = extractWikilinks(text);
+    const anchors = extractFileLineAnchors(text);
+    steps.push({
+      step: Number(stepMatch[1]),
+      target: links[0] || '',
+      targets: links,
+      anchor: anchors[0] ? `${anchors[0].file}:${anchors[0].line}` : '',
+      text: text.replace(/\[\[([^\]|#]+)(?:#[^\]|]+)?(?:\|([^\]]+))?\]\]/g, (_, t, alias) => alias || t),
+    });
+  }
+
+  return steps;
+}
+
+/**
+ * Extract per-link connection contracts (data passed, failure propagation, context)
+ * from `## Connection Contracts` tables or any Markdown line referencing `[[target]]`.
+ */
+export function extractConnectionContracts(markdown) {
+  const text = String(markdown || '').replace(/\r\n/g, '\n');
+  const contracts = new Map();
+
+  // 1. Structured Connection Contracts table (highest fidelity)
+  const mdTables = parseMarkdownTables(text);
+  for (const tbl of mdTables) {
+    const targetIdx = findColumnIndex(tbl.headers, ['target', 'node', 'module', '대상', '연결', '노드'], -1);
+    const contractIdx = findColumnIndex(tbl.headers, ['contract', 'payload', 'data', 'role', '계약', '전달', '설명', '역할'], -1);
+    const failureIdx = findColumnIndex(tbl.headers, ['failure', 'error', 'risk', 'impact', '실패', '장애', '전파', '영향'], -1);
+    const dirIdx = findColumnIndex(tbl.headers, ['dir', 'direction', 'type', '방향', '관계'], -1);
+    if (targetIdx === -1 || contractIdx === -1) continue;
+
+    for (const row of tbl.rows) {
+      const targetCell = row[targetIdx] || '';
+      const links = extractWikilinks(targetCell);
+      const targetKey = links[0] || cleanCell(targetCell);
+      if (!targetKey) continue;
+      const contract = cleanCell(row[contractIdx] || '');
+      const failure = failureIdx >= 0 ? cleanCell(row[failureIdx] || '') : '';
+      const direction = dirIdx >= 0 ? cleanCell(row[dirIdx] || '').toLowerCase() : '';
+      const rowAnchors = extractFileLineAnchors(row.join(' '));
+      contracts.set(targetKey.toLowerCase(), {
+        target: targetKey,
+        direction,
+        contract,
+        failure,
+        anchor: rowAnchors[0] ? `${rowAnchors[0].file}:${rowAnchors[0].line}` : '',
+      });
+    }
+  }
+
+  // 2. Sentence/bullet fallback: capture explanatory context from lines mentioning [[target]]
+  const withoutFences = text.replace(/```[\s\S]*?```/g, '');
+  for (const rawLine of withoutFences.split('\n')) {
+    const line = rawLine.trim();
+    if (!line || line.startsWith('#') || line.startsWith('|')) continue;
+    const links = extractWikilinks(line);
+    if (links.length === 0) continue;
+    const cleaned = line
+      .replace(/^[-*]\s+/, '')
+      .replace(/^\d+\.\s+/, '')
+      .replace(/\*\*/g, '')
+      .replace(/\[\[([^\]|#]+)(?:#[^\]|]+)?(?:\|([^\]]+))?\]\]/g, (_, t, alias) => alias || t)
+      .trim();
+    // Skip bare list lines like "Modules: foo, bar" with no real explanation
+    const isBareList = /^(callers?|callees?|modules?|concepts?|flows?|호출|모듈|개념)\s*:/i.test(cleaned) && cleaned.length < 70;
+    const lineAnchors = extractFileLineAnchors(line);
+    for (const link of links) {
+      const key = link.toLowerCase();
+      if (!contracts.has(key) && !isBareList && cleaned.length > 10) {
+        contracts.set(key, {
+          target: link,
+          direction: '',
+          contract: cleaned,
+          failure: '',
+          anchor: lineAnchors[0] ? `${lineAnchors[0].file}:${lineAnchors[0].line}` : '',
+        });
+      }
+    }
+  }
+
+  return [...contracts.values()];
 }
 
 /**

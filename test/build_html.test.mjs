@@ -238,7 +238,7 @@ test('v0.3 infra, schema (ERD tables/FKs), and pipeline notes sync and compile c
     const html = fs.readFileSync(built.outputPath, 'utf8');
     assert.match(html, /id="tabGraph"/);
     assert.match(html, /id="tabDocs"/);
-    assert.match(html, /gh-port/);
+    assert.match(html, /obs-node/);
     assert.match(html, /renderSchemaErdSvg/);
     assert.match(html, /renderPipelineTrackHtml/);
     const scripts = [...html.matchAll(/<script(?:\s+[^>]*)?>([\s\S]*?)<\/script>/g)];

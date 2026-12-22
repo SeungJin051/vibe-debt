@@ -12,7 +12,9 @@ import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildAtlasHtml, loadAtlasDataset, renderAtlasHtml } from './build_html.mjs';
+import { checkAtlas } from './check_atlas.mjs';
 import { resolveRepoContext } from './config.mjs';
+import { buildDesk } from './desk.mjs';
 import { buildStudyPrompt, detectAvailableTutors, runTutorCli } from './study_note.mjs';
 import { addGuardrail, addTakeaway, verifyNote } from './verify_note.mjs';
 
@@ -209,6 +211,30 @@ export function createAtlasServer({
           configured: ctx.tutorProvider,
           available: dataset.availableTutors,
         });
+        return;
+      }
+
+      if (req.method === 'GET' && url.pathname === '/api/desk') {
+        const limitParam = Number(url.searchParams.get('limit') || 3);
+        const desk = buildDesk({
+          repoPath: opts.repoPath,
+          atlasDir: opts.atlasDir,
+          repoSlug: opts.repoSlug,
+          limit: Number.isFinite(limitParam) && limitParam > 0 ? limitParam : 3,
+        });
+        sendJson(res, 200, desk);
+        return;
+      }
+
+      if (req.method === 'GET' && url.pathname === '/api/check') {
+        const strict = url.searchParams.get('strict') === '1' || url.searchParams.get('strict') === 'true';
+        const report = checkAtlas({
+          repoPath: opts.repoPath,
+          atlasDir: opts.atlasDir,
+          repoSlug: opts.repoSlug,
+          strict,
+        });
+        sendJson(res, 200, report);
         return;
       }
 
