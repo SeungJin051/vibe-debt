@@ -1400,6 +1400,28 @@
     }
   });
 
+  document.addEventListener('wheel', (e) => {
+    if (!(e.metaKey || e.ctrlKey || (e.shiftKey && Math.abs(e.deltaX) < 1))) return;
+    const target = e.target instanceof Element ? e.target : e.target?.parentElement;
+    if (!target || target.closest('#canvasWrap')) return;
+    let el = target.closest('.md-table-wrap, .md-doc pre, .matrix-wrap');
+    if (!el || el.scrollWidth <= el.clientWidth + 1) {
+      el = null;
+      for (let cur = target; cur && cur !== document.body; cur = cur.parentElement) {
+        if (cur.scrollWidth > cur.clientWidth + 1) {
+          const ox = getComputedStyle(cur).overflowX;
+          if (ox === 'auto' || ox === 'scroll') { el = cur; break; }
+        }
+      }
+    }
+    if (!el) return;
+    const rawDelta = Math.abs(e.deltaY) >= Math.abs(e.deltaX) ? e.deltaY : e.deltaX;
+    if (!rawDelta) return;
+    const delta = e.deltaMode === 1 ? rawDelta * 32 : rawDelta;
+    e.preventDefault();
+    el.scrollLeft += delta;
+  }, { passive: false });
+
   const initRaw = window.location.hash.replace(/^#/, '');
   if (initRaw) {
     const p = new URLSearchParams(initRaw);
