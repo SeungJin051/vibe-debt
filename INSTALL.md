@@ -13,16 +13,13 @@ curl -fsSL https://raw.githubusercontent.com/SeungJin051/vibe-debt/main/install.
 ```
 
 ### Alternatives
-- **Via `npx` (no global install)**:
-  ```bash
-  npx vibe-debt setup
-  ```
 - **From source with Cargo**:
   ```bash
   cargo install --git https://github.com/SeungJin051/vibe-debt.git
   vibe-debt setup
   ```
 - **Windows**: Download `vibe-debt-x86_64-pc-windows-msvc.zip` from [GitHub Releases](https://github.com/SeungJin051/vibe-debt/releases), place `vibe-debt.exe` on your `PATH`, and run `vibe-debt setup`.
+- **Upgrading later**: Run `vibe-debt update` to fetch the latest GitHub Release and refresh embedded agent skills automatically.
 
 ---
 

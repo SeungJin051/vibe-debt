@@ -20,12 +20,6 @@ AI coding agents make it easy to ship features fast, but a week later the code c
 curl -fsSL https://raw.githubusercontent.com/SeungJin051/vibe-debt/main/install.sh | sh
 ```
 
-Or run directly via `npx` (no global install):
-
-```bash
-npx vibe-debt setup
-```
-
 Or build from source with Cargo:
 
 ```bash

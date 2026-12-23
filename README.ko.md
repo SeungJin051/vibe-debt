@@ -20,12 +20,6 @@ AI 코딩 에이전트 덕분에 기능은 빠르게 만들 수 있게 됐지만
 curl -fsSL https://raw.githubusercontent.com/SeungJin051/vibe-debt/main/install.sh | sh
 ```
 
-또는 `npx`로 설치 없이 바로 실행:
-
-```bash
-npx vibe-debt setup
-```
-
 또는 Cargo로 소스 빌드:
 
 ```bash
