@@ -1,57 +1,52 @@
-# Installing `vibedebt`
+# Installing `vibe-debt`
 
-`vibedebt` ships as plain Agent Skills, rules, a built-in stdio MCP server, and zero-dependency Node.js 22+ ESM scripts (`.mjs`). No `npm install` or binary compilation is required.
-
----
-
-## 1. Antigravity (`agy` CLI / App / IDE)
-
-Install directly as a native Antigravity plugin (loads `plugin.json`, `rules/AGENTS.md`, and all 4 skills globally without touching any team repo):
-
-```bash
-agy plugin install https://github.com/SeungJin051/vibe-debt
-```
-
-Or install manually into your machine-local global config:
-
-```bash
-git clone https://github.com/SeungJin051/vibe-debt.git ~/.gemini/config/plugins/vibedebt
-```
+`vibe-debt` ships as a **single stripped Rust binary** (~2.6–2.9 MB compressed) with native `tree-sitter` AST scanning, an embedded 2-pane offline HTML viewer, a built-in stdio MCP server, and 4 embedded AI agent skills. No Node.js, Python, or external runtime is required.
 
 ---
 
-## 2. One-Command Setup for Claude Code / Cursor / Codex / Antigravity
+## 1. One-Line Install (macOS / Linux — Recommended)
 
-Clone `vibe-debt` once to a stable global path and run `setup`:
+Downloads the prebuilt binary for your OS/arch, installs `vibe-debt` (and `vibedebt` alias) to `~/.local/bin`, and runs `vibe-debt setup` automatically:
 
 ```bash
-git clone https://github.com/SeungJin051/vibe-debt.git ~/.vibedebt/plugin
-node ~/.vibedebt/plugin/bin/vibedebt.mjs setup
+curl -fsSL https://raw.githubusercontent.com/SeungJin051/vibe-debt/main/install.sh | sh
 ```
 
-`vibedebt setup` automatically detects `~/.gemini`, `~/.claude`, `~/.codex`, and `~/.cursor` on your machine and symlinks the plugin/skills without touching any team repository. You can also target specific agents explicitly:
+### Alternatives
+- **Via `npx` (no global install)**:
+  ```bash
+  npx vibe-debt setup
+  ```
+- **From source with Cargo**:
+  ```bash
+  cargo install --git https://github.com/SeungJin051/vibe-debt.git
+  vibe-debt setup
+  ```
+- **Windows**: Download `vibe-debt-x86_64-pc-windows-msvc.zip` from [GitHub Releases](https://github.com/SeungJin051/vibe-debt/releases), place `vibe-debt.exe` on your `PATH`, and run `vibe-debt setup`.
+
+---
+
+## 2. Connect Local AI Agents (`vibe-debt setup`)
+
+`vibe-debt setup` automatically detects `~/.gemini`, `~/.claude`, `~/.codex`, and `~/.cursor` and writes all 4 embedded skills directly from the binary (no broken symlinks, zero files inside team repos):
 
 ```bash
-node ~/.vibedebt/plugin/bin/vibedebt.mjs setup --agents claude,cursor
-```
-
-*(Optional)* Expose the `vibedebt` command globally on your PATH:
-
-```bash
-npm link --prefix ~/.local ~/.vibedebt/plugin
+vibe-debt setup
+# Or target specific agents explicitly:
+vibe-debt setup --agents claude,cursor
 ```
 
 ---
 
 ## 3. Optional: Connect the Built-in MCP Server
 
-`vibedebt mcp` runs a zero-dependency stdio JSON-RPC 2.0 MCP server (read-only by default; pass `--write` to unlock batch note writes). Print a ready-to-paste config snippet for your agent:
+`vibe-debt mcp` runs a stdio JSON-RPC 2.0 MCP server (read-only by default; pass `--write` to unlock batch note writes). Print a ready-to-paste config snippet:
 
 ```bash
-node ~/.vibedebt/plugin/bin/vibedebt.mjs mcp --print-config claude
-node ~/.vibedebt/plugin/bin/vibedebt.mjs mcp --print-config codex
-node ~/.vibedebt/plugin/bin/vibedebt.mjs mcp --print-config cursor
-node ~/.vibedebt/plugin/bin/vibedebt.mjs mcp --print-config antigravity
+vibe-debt mcp --print-config claude
+vibe-debt mcp --print-config codex
+vibe-debt mcp --print-config cursor
+vibe-debt mcp --print-config antigravity
 ```
 
 ---
@@ -60,22 +55,18 @@ node ~/.vibedebt/plugin/bin/vibedebt.mjs mcp --print-config antigravity
 
 By default, your Atlas is stored at `~/.vibedebt/atlas/`.
 
-### Option A — Personal Private Git Repo (Recommended for Local + Remote)
-Turn your Atlas directory into a private GitHub repository:
-
+### Option A — Personal Private Git Repo (Recommended)
 ```bash
 mkdir -p ~/.vibedebt/atlas
 git -C ~/.vibedebt/atlas init
 git -C ~/.vibedebt/atlas remote add origin git@github.com:<you>/my-vibedebt-atlas.git
 ```
 
-Now both your laptop and remote cloud agent sessions can share the exact same Markdown notes and `concepts/` knowledge base while keeping team repos completely untouched.
-
-### Option B — Optional Obsidian Compatibility
-If you already use Obsidian, simply point `vibedebt init` at a subfolder inside your Vault:
+### Option B — Obsidian Vault Compatibility
+Point `vibe-debt init` at a subfolder inside your Vault:
 
 ```bash
-node ~/.vibedebt/plugin/bin/vibedebt.mjs init --repo /path/to/company-repo --atlas ~/ObsidianVault/vibedebt
+vibe-debt init --repo /path/to/company-repo --atlas ~/ObsidianVault/vibedebt
 ```
 
-All notes use standard YAML frontmatter and `[[Wikilinks]]`, so Obsidian Graph View and Backlinks work automatically alongside `atlas.html`.
+All notes use standard YAML frontmatter and `[[Wikilinks]]`, so Obsidian Graph View and Backlinks work alongside `atlas.html`.

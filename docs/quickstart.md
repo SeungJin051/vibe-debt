@@ -6,26 +6,25 @@ The shortest, lowest-token way to map a codebase into `vibe-debt` without note s
 
 ---
 
-## 0. One-time machine setup
+## 0. One-time machine setup (no runtime required)
 
 Run once per machine (never inside a team repository):
 
 ```bash
-git clone https://github.com/SeungJin051/vibe-debt.git ~/.vibedebt/plugin
-node ~/.vibedebt/plugin/bin/vibedebt.mjs setup
-npm link --prefix ~/.local ~/.vibedebt/plugin   # optional: puts `vibedebt` on PATH
+curl -fsSL https://raw.githubusercontent.com/SeungJin051/vibe-debt/main/install.sh | sh
 ```
+*(Installs the single Rust binary as `vibe-debt` + `vibedebt` alias and writes the 4 embedded skills into Claude Code, Cursor, Codex, and Antigravity automatically.)*
 
 ---
 
-## 1. Open the 2-second skeleton in your terminal
+## 1. Open the millisecond AST skeleton in your terminal
 
 Inside any target git repo:
 
 ```bash
 cd /path/to/your-repo
-vibedebt bootstrap   # static skeleton (~1-2s, 0 LLM tokens)
-vibedebt             # opens live viewer at 127.0.0.1:4173 (auto-reloads on edits)
+vibe-debt bootstrap   # tree-sitter AST static skeleton (0 LLM tokens)
+vibe-debt             # opens live viewer at 127.0.0.1:4173 (auto-reloads on edits)
 ```
 
 Keep this terminal running while your AI agent fills in the notes.

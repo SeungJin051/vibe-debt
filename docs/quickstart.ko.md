@@ -6,26 +6,25 @@
 
 ---
 
-## 0. 최초 1회 설치 (내 PC 전체에 한 번만)
+## 0. 최초 1회 설치 (내 PC 전체에 한 번만, 런타임 불필요)
 
-팀 레포 안쪽이 아니라 글로벌 경로에 한 번만 설치합니다:
+팀 레포 안쪽이 아니라 글로벌 경로에 단일 Rust 바이너리로 한 번만 설치합니다:
 
 ```bash
-git clone https://github.com/SeungJin051/vibe-debt.git ~/.vibedebt/plugin
-node ~/.vibedebt/plugin/bin/vibedebt.mjs setup
-npm link --prefix ~/.local ~/.vibedebt/plugin   # 선택: 어디서나 vibedebt 명령어 사용
+curl -fsSL https://raw.githubusercontent.com/SeungJin051/vibe-debt/main/install.sh | sh
 ```
+*(설치 시 `vibe-debt` + `vibedebt` 명령어 등록과 Claude Code · Cursor · Codex · Antigravity 내장 스킬 4종 설치까지 자동 완료됩니다.)*
 
 ---
 
-## 1. 터미널에서 2초 뼈대 + 라이브 뷰어 먼저 띄우기
+## 1. 터미널에서 수십 ms AST 뼈대 + 라이브 뷰어 먼저 띄우기
 
 분석할 대상 git 레포에서 실행합니다:
 
 ```bash
 cd /path/to/your-repo
-vibedebt bootstrap   # 1~2초 만에 정적 뼈대 생성 (토큰 0)
-vibedebt             # 127.0.0.1:4173 라이브 뷰어 오픈 (노트 갱신 시 SSE 자동 반영)
+vibe-debt bootstrap   # tree-sitter AST 정적 뼈대 생성 (토큰 0)
+vibe-debt             # 127.0.0.1:4173 라이브 뷰어 오픈 (노트 갱신 시 SSE 자동 반영)
 ```
 
 이 터미널을 켜둔 상태에서 아래 프롬프트를 AI 에이전트(Claude Code, Cursor, Codex, Antigravity)에 붙여넣습니다.

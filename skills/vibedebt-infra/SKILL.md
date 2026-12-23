@@ -15,7 +15,7 @@ with zero bytes added to the team repository.
 
 ## Rules (Non-Negotiable)
 
-1. **Zero-footprint**: Never create any Atlas file inside the target repository. Always write via `bin/vibedebt.mjs sync-batch` or `sync-note` to the external Atlas path.
+1. **Zero-footprint**: Never create any Atlas file inside the target repository. Always write via `vibe-debt sync-batch` or `vibe-debt sync-note` to the external Atlas path.
 2. **Strict secret redaction**: Never copy secret values, API keys, passwords, JWTs, database connection strings with credentials, or private internal IPs into Atlas notes. List secret *names* only (e.g., `DATABASE_URL`, `AWS_ROLE_ARN`). `sync-note`/`sync-batch` hard-block secret patterns.
 3. **Declarative-first honesty**: Clearly distinguish repo-declared facts (anchored to `nginx.conf`, `schema.prisma`, `terraform/*.tf`, `.github/workflows/*.yml`, etc.) from manual runtime notes. Never fabricate regions, table counts, or cloud specs not evidenced in files.
 4. **1–3 Schema Note Cap**: Bundle tables into 1–3 logical `schema` notes (preserving all tables and FKs inside the `## Tables` Markdown table) so the Atlas graph stays clean while the SVG ERD shows the full data model.
@@ -24,11 +24,11 @@ with zero bytes added to the team repository.
 ## Fast Path (Deterministic Bootstrap + Enrich)
 
 ### 1. Run `bootstrap` or `scan --deep`
-`vibedebt bootstrap` automatically extracts Prisma, SQL, Drizzle, SQLAlchemy/Django, JPA, Rails schemas, GitHub Actions/GitLab/Jenkins/CloudBuild pipelines, and Docker/Nginx/K8s/Terraform topology in <2s:
+`vibe-debt bootstrap` automatically extracts Prisma, SQL, Drizzle, SQLAlchemy/Django schemas, GitHub Actions/GitLab/Jenkins/CloudBuild pipelines, and Docker/Nginx/K8s/Terraform topology in milliseconds:
 
 ```bash
-node <plugin_root>/bin/vibedebt.mjs bootstrap --repo <repo_root>
-node <plugin_root>/bin/vibedebt.mjs scan --deep --repo <repo_root>
+vibe-debt bootstrap --repo <repo_root>
+vibe-debt scan --deep --repo <repo_root>
 ```
 
 ### 2. Enrich with `Connection Contracts` & `Hidden Assumptions & Failure Modes` via `sync-batch`
@@ -39,7 +39,7 @@ Read the key infra/schema/pipeline files returned in `scan --deep` and enrich th
 - **`infra` notes**: Include `## Topology & Runtime`, `## Connection Contracts`, and `## Hidden Assumptions & Failure Modes`.
 
 ```bash
-node <plugin_root>/bin/vibedebt.mjs sync-batch --repo <repo_root> <<'EOF'
+vibe-debt sync-batch --repo <repo_root> <<'EOF'
 [
   {
     "type": "schema",
@@ -57,7 +57,7 @@ EOF
 
 ### 3. Verify Hygiene
 ```bash
-node <plugin_root>/bin/vibedebt.mjs check --repo <repo_root>
+vibe-debt check --repo <repo_root>
 ```
 
 Report the synced `infra` / `schema` / `pipeline` notes, total table & FK count, detected regions, `check` status, and the updated `atlas.html` path.

@@ -16,7 +16,7 @@ unfamiliar or legacy-heavy area of the codebase.
 
 ### 1. Query the external Atlas
 ```bash
-node <plugin_root>/bin/vibedebt.mjs recall --repo <repo_root> --query "<topic-or-file>"
+vibe-debt recall --repo <repo_root> --query "<topic-or-file>"
 ```
 
 (Omit `--query` to list all mapped nodes for the repository.)

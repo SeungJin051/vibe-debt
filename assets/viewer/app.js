@@ -900,8 +900,15 @@
     if (!flows.length) { switchView('ontology'); return; }
     const { flowNode, steps, pipeEdges } = getFlowPipelineData(state.activeFlowId);
 
+    const flowChipsHtml = flows.map((f, idx) => {
+      const label = f.title.replace(/^Flow:\s*/i, '');
+      const stepCount = (f.flowSteps || []).length;
+      const active = flowNode && f.id === flowNode.id;
+      return `<button class="flow-chip ${active ? 'active' : ''}" data-pf="${esc(f.id)}" title="${esc(f.title)}"><span class="flow-chip-idx">${String(idx + 1).padStart(2, '0')}</span><span class="flow-chip-lbl">${esc(label)}</span>${stepCount ? `<span class="flow-chip-cnt">${stepCount}</span>` : ''}</button>`;
+    }).join('');
+
     stage.innerHTML =
-      `<div class="subbar"><div class="subbar-g">${flows.map((f) => `<button class="chip ${flowNode && f.id === flowNode.id ? 'active' : ''}" data-pf="${esc(f.id)}">${nodeDotHtml(f)}<span>${esc(f.title.replace(/^Flow:\s*/i, ''))}</span></button>`).join('')}</div><div class="subbar-g"><button class="chip active" id="traceBtn">${ic('play', 'ic-sm')}<span>${esc(t('playTrace'))}</span></button></div></div>` +
+      `<div class="flow-subbar"><div class="flow-chips" id="flowChips">${flowChipsHtml}</div><div class="flow-actions"><button class="tb-btn active" id="traceBtn" style="height:28px">${ic('play', 'ic-sm')}<span>${esc(t('playTrace'))}</span></button></div></div>` +
       '<div class="canvas-wrap" id="canvasWrap">' +
       (flowNode ? `<div class="flow-desc-bar"><div class="flow-desc-title">${esc(flowNode.title)}</div>${flowNode.summary && flowNode.summary !== flowNode.title ? `<div class="flow-desc-body">${formatInline(flowNode.summary)}</div>` : ''}</div>` : '') +
       '<svg class="onto-svg" id="ontoSvg"><defs><marker id="arrPipe" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="6" markerHeight="6" orient="auto"><path d="M 0 1 L 7 4 L 0 7 z" fill="#d4d4d8" /></marker></defs>' +
@@ -917,43 +924,72 @@
       }).join('')}</g></g></svg><div class="edge-tip" id="edgeTip"></div><div class="trace-bar" id="traceBar"></div>` +
       `<div class="canvas-hud"><button class="hud-btn" id="zOut">−</button><span class="hud-btn" id="zPct" style="cursor:default;font-family:var(--font-mono)">${Math.round(cam.scale * 100)}%</span><button class="hud-btn" id="zIn">+</button><span class="hud-sep"></span><button class="hud-btn" id="fitB" title="${esc(t('fitTitle'))}">${esc(t('fit'))}</button></div></div>`;
 
+    const chipsEl = document.getElementById('flowChips');
+    if (chipsEl) {
+      chipsEl.addEventListener('wheel', (e) => {
+        if (chipsEl.scrollWidth > chipsEl.clientWidth && Math.abs(e.deltaY) > Math.abs(e.deltaX)) {
+          e.preventDefault();
+          chipsEl.scrollLeft += e.deltaY;
+        }
+      }, { passive: false });
+      chipsEl.querySelector('.flow-chip.active')?.scrollIntoView({ inline: 'nearest', block: 'nearest' });
+    }
     stage.querySelectorAll('[data-pf]').forEach((b) => b.addEventListener('click', () => { stopTrace(); state.activeFlowId = b.getAttribute('data-pf'); selectNode(state.activeFlowId, true, { animate: false }); renderStage(true); }));
     document.getElementById('traceBtn')?.addEventListener('click', toggleFlowTrace);
     bindCanvasInteractions(true);
     if (refit) fitCanvasToWorld(false, false);
   }
 
-  function stopTrace() {
+  function stopTrace(keepCaption = false) {
     if (state.traceTimer) { clearInterval(state.traceTimer); state.traceTimer = null; }
-    state.traceStepIdx = -1;
-    document.getElementById('traceBar')?.classList.remove('show');
     const btn = document.getElementById('traceBtn');
     if (btn) btn.innerHTML = `${ic('play', 'ic-sm')}<span>${esc(t('playTrace'))}</span>`;
+    if (keepCaption) return;
+    state.traceStepIdx = -1;
+    document.getElementById('traceBar')?.classList.remove('show');
     document.querySelectorAll('.trace-active').forEach((el) => el.classList.remove('trace-active'));
     document.querySelectorAll('.trace-now').forEach((el) => el.classList.remove('trace-now'));
   }
 
   function toggleFlowTrace() {
     if (state.view !== 'flow') switchView('flow');
-    if (state.traceTimer) { stopTrace(); return; }
+    if (state.traceTimer) { stopTrace(false); return; }
     const { steps } = getFlowPipelineData(state.activeFlowId);
     if (!steps.length) return;
+    const TRACE_INTERVAL_MS = 2800;
     const btn = document.getElementById('traceBtn');
     if (btn) btn.innerHTML = `${ic('stop', 'ic-sm')}<span>${esc(t('stopTrace'))}</span>`;
     const apply = (idx) => {
-      state.traceStepIdx = idx;
-      const st = steps[idx];
-      document.querySelectorAll('[data-ps]').forEach((el) => el.classList.toggle('trace-active', Number(el.getAttribute('data-ps')) === idx));
-      document.querySelectorAll('[data-pe]').forEach((el) => el.classList.toggle('trace-now', Number(el.getAttribute('data-pe')) === idx - 1));
+      const clamped = Math.max(0, Math.min(steps.length - 1, idx));
+      state.traceStepIdx = clamped;
+      const st = steps[clamped];
+      document.querySelectorAll('[data-ps]').forEach((el) => el.classList.toggle('trace-active', Number(el.getAttribute('data-ps')) === clamped));
+      document.querySelectorAll('[data-pe]').forEach((el) => el.classList.toggle('trace-now', Number(el.getAttribute('data-pe')) === clamped - 1));
       const bar = document.getElementById('traceBar');
       if (bar && st) {
-        bar.innerHTML = `<div style="display:flex;justify-content:space-between;align-items:center"><strong>0${st.step}. ${esc(st.node.title)}</strong><span style="font-family:var(--font-mono);font-size:11px;color:var(--ink-3)">${esc(st.anchor)}</span></div><div style="color:var(--ink-2)">${esc(st.desc)}</div>`;
+        const anchorHtml = st.anchor ? formatInline(`\`${st.anchor}\``) : '';
+        bar.innerHTML =
+          `<div class="trace-hdr"><div class="trace-title-g"><span class="trace-step-badge">${clamped + 1} / ${steps.length}</span><strong>0${st.step}. ${esc(st.node.title)}</strong></div>` +
+          `<div class="trace-ctrls">${anchorHtml}<button class="trace-ctrl-btn" id="tracePrev" ${clamped <= 0 ? 'disabled' : ''} title="Previous step">‹</button><button class="trace-ctrl-btn" id="traceNext" ${clamped >= steps.length - 1 ? 'disabled' : ''} title="Next step">›</button><button class="trace-ctrl-btn" id="traceClose" title="Close (Esc)">×</button></div></div>` +
+          `<div class="trace-desc">${formatInline(st.desc)}</div>`;
         bar.classList.add('show');
+        bar.querySelector('#tracePrev')?.addEventListener('click', () => { stopTrace(true); apply(clamped - 1); });
+        bar.querySelector('#traceNext')?.addEventListener('click', () => { stopTrace(true); apply(clamped + 1); });
+        bar.querySelector('#traceClose')?.addEventListener('click', () => stopTrace(false));
+        bar.querySelectorAll('[data-wl]').forEach((wl) => wl.addEventListener('click', () => { const tid = resolveKey(wl.getAttribute('data-wl')); if (tid) selectNode(tid, true); }));
       }
-      selectNode(st.node.id, false, { focusDuration: 360 });
+      selectNode(st.node.id, false, { focusDuration: 420 });
     };
-    apply(0);
-    state.traceTimer = setInterval(() => apply((state.traceStepIdx + 1) % steps.length), 1700);
+    const startIdx = state.traceStepIdx >= 0 && state.traceStepIdx < steps.length - 1 ? state.traceStepIdx : 0;
+    apply(startIdx);
+    if (steps.length <= 1) { stopTrace(true); return; }
+    state.traceTimer = setInterval(() => {
+      if (state.traceStepIdx + 1 >= steps.length) {
+        stopTrace(true);
+        return;
+      }
+      apply(state.traceStepIdx + 1);
+    }, TRACE_INTERVAL_MS);
   }
 
   function renderLinearList(stage) {
@@ -1096,7 +1132,7 @@
 
     insp.innerHTML =
       `<div class="insp-hdr"><div class="insp-top"><div style="display:flex;align-items:center;gap:6px">${nodeDotHtml(n)}<span style="font-family:var(--font-mono);font-size:12px;color:var(--ink-3)">${esc(typeCode(n.type))} · ${esc(n._layer || '')}</span>${n.stale ? '<span class="pill stale">stale</span>' : ''}${n.generatedBy === 'bootstrap' ? '<span class="pill">auto</span>' : ''}</div>` +
-      `<div class="insp-actions">${n.type === 'flow' ? `<button class="tb-btn" id="openFlowBtn" style="height:24px">${ic('flow', 'ic-sm')}Flow</button>` : ''}<button class="tb-btn" id="expDocs" style="height:24px">${ic('expand', 'ic-sm')}${esc(t('expandDocs'))}</button></div></div><h2 class="insp-title">${esc(n.title)}</h2></div>` +
+      `<div class="insp-actions">${n.type === 'flow' ? `<button class="tb-btn" id="openFlowBtn" style="height:24px"><span>Flow</span><span class="kbd">2</span></button>` : ''}<button class="tb-btn" id="expDocs" style="height:24px"><span>${esc(t('expandDocs'))}</span><span class="kbd">␣</span></button></div></div><h2 class="insp-title">${esc(n.title)}</h2></div>` +
       '<div class="read-prog"><div class="read-prog-fill" id="inspReadProg"></div></div>' +
       `<div class="insp-body">${briefBoxHtml}${n.type === 'schema' ? renderSchemaErdSvg(n) : ''}${n.type === 'pipeline' ? renderPipelineTrackHtml(n) : ''}<div class="md-doc">${renderMarkdown(n.autoMarkdown)}</div><div><div class="sec-title"><span>${esc(t('connSection'))} (${inEdges.length + outEdges.length})</span></div>${connCardsHtml ? `<div class="conn-list">${connCardsHtml}</div>` : `<div style="font-size:12px;color:var(--ink-3)">${esc(t('noConn'))}</div>`}</div></div>`;
 
@@ -1747,7 +1783,7 @@
     else if (k === ' ') { e.preventDefault(); state.view === 'docs' ? goBack() : openDocsView(); }
     else if (k === 'escape') {
       if (state.view === 'docs') goBack();
-      else if (state.traceTimer) stopTrace();
+      else if (state.traceTimer || state.traceStepIdx >= 0) stopTrace(false);
       else { state.selectedId = null; state.selectedEdgeKey = null; updateHighlightInPlace(); renderChrome(); }
     }
     else if (k === ']') { state.inspCollapsed = !state.inspCollapsed; renderChrome(); refocusAfterLayoutChange(true); }
