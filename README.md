@@ -4,13 +4,13 @@ English | [한국어](./README.ko.md)
 
 Map any codebase into plain Markdown outside the repository and browse it as a single offline `atlas.html` — powered by a single Rust binary with native `tree-sitter` AST scanning.
 
+![vibe-debt — untangle codebase debt into a cartographic atlas](docs/hero.jpg)
+
 ## Why
 
 AI coding agents make it easy to ship features fast, but a week later the code can feel like someone else wrote it. Explanations get buried in chat logs, and docs committed to a team repo go stale quickly.
 
 `vibe-debt` parses execution flows, module boundaries, symbols (`file:line`), and connection contracts in milliseconds using `rayon` + native `tree-sitter` AST (TypeScript/TSX, JavaScript/JSX, Python, Go, Rust, Java), stores plain Markdown in `~/.vibedebt/atlas/`, and serves a read-only 2-pane ontology viewer in your browser — with zero files ever added to your team repository.
-
-![vibe-debt viewer](docs/preview.png)
 
 ## Quick start
 
