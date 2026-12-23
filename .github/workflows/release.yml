@@ -65,7 +65,7 @@ jobs:
 
   build-macos:
     name: Build macOS (arm64 + x64)
-    runs-on: macos-latest
+    runs-on: macos-26-intel
     steps:
       - uses: actions/checkout@v4
 
