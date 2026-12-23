@@ -463,7 +463,7 @@ fn infer_layer_from_dir(dir: &str, files: &[String], repo_profile: &str) -> Stri
         return "infra".to_string();
     }
     let fe = FS_FE.get_or_init(|| Regex::new(r"(?:^|/|_|-)(?:fe|frontend|web|ui|components|pages|views|hooks|stores|styles|widgets|console|shell|router|features|screens|layouts|dialogs|modals|panels|editor|canvas|builder|dashboard|menu|nav|theme)(?:/|_| |-|$)").unwrap());
-    if has_ui || fe.is_match(&lower) {
+    if has_ui || (repo_profile != "backend" && fe.is_match(&lower)) {
         return "fe".to_string();
     }
     if bnd.is_match(&lower) {
@@ -479,24 +479,23 @@ fn cluster_key_for_file(rel: &str) -> String {
     }
 
     // Java / Kotlin Maven & Gradle layout:
-    // [services/<svc>/]src/main/(java|kotlin)/com/acme/<domain>/... -> cluster by domain package
+    // - Multi-module (`modules/<submod>/src/main/(java|kotlin)/...`): keep the subproject itself as module boundary
+    // - Single-module (`src/main/(java|kotlin)/com/acme/<domain>/...`): cluster by domain package
     if let Some(src_idx) = parts.iter().position(|p| p.eq_ignore_ascii_case("src")) {
         if src_idx + 2 < parts.len()
             && parts[src_idx + 1].eq_ignore_ascii_case("main")
             && (parts[src_idx + 2].eq_ignore_ascii_case("java")
                 || parts[src_idx + 2].eq_ignore_ascii_case("kotlin"))
         {
+            if src_idx > 0 {
+                return parts[..src_idx].join("/");
+            }
             let pkg_parts = &parts[src_idx + 3..parts.len() - 1];
-            let prefix = if src_idx > 0 {
-                format!("{}/", parts[..src_idx].join("/"))
-            } else {
-                String::new()
-            };
             // Skip standard reverse-DNS prefix like com/acme or org/example/app
             let domain_idx = if pkg_parts.len() >= 4
                 && matches!(pkg_parts[0].to_lowercase().as_str(), "com" | "org" | "io" | "net" | "dev" | "kr" | "co")
             {
-                if pkg_parts.len() >= 4 { 3 } else { 2 }
+                3
             } else if pkg_parts.len() >= 3
                 && matches!(pkg_parts[0].to_lowercase().as_str(), "com" | "org" | "io" | "net" | "dev" | "kr" | "co")
             {
@@ -505,10 +504,10 @@ fn cluster_key_for_file(rel: &str) -> String {
                 0
             };
             if let Some(domain) = pkg_parts.get(domain_idx) {
-                return format!("{prefix}{}", domain);
+                return (*domain).to_string();
             }
             if let Some(last_pkg) = pkg_parts.last() {
-                return format!("{prefix}{}", last_pkg);
+                return (*last_pkg).to_string();
             }
         }
     }
@@ -516,6 +515,9 @@ fn cluster_key_for_file(rel: &str) -> String {
     let top = parts[0].to_lowercase();
     if matches!(top.as_str(), "apps" | "packages" | "services" | "crates" | "modules") && parts.len() >= 2 {
         if parts.len() >= 5 && matches!(parts[2].to_lowercase().as_str(), "src" | "lib" | "app") {
+            if parts[3].eq_ignore_ascii_case("main") {
+                return format!("{}/{}", parts[0], parts[1]);
+            }
             if parts.len() >= 6 && matches!(parts[3].to_lowercase().as_str(), "features" | "modules" | "domains") {
                 return format!("{}/{}/{}/{}", parts[0], parts[1], parts[3], parts[4]);
             }
@@ -1023,6 +1025,250 @@ fn resolve_import_to_cluster(
     None
 }
 
+fn camel_to_kebab(s: &str) -> String {
+    let mut out = String::with_capacity(s.len() + 4);
+    for (i, ch) in s.chars().enumerate() {
+        if ch.is_ascii_uppercase() {
+            if i > 0 {
+                out.push('-');
+            }
+            out.push(ch.to_ascii_lowercase());
+        } else {
+            out.push(ch);
+        }
+    }
+    out
+}
+
+fn file_priority_score(rel: &str) -> u8 {
+    let low = rel.to_lowercase();
+    let base = Path::new(&low)
+        .file_name()
+        .and_then(|s| s.to_str())
+        .unwrap_or("");
+    if base.contains("controller")
+        || base.contains("router")
+        || base.contains("route")
+        || base.contains("handler")
+        || base.contains("endpoint")
+        || base.contains("gateway")
+        || base.starts_with("index.")
+        || base.starts_with("main.")
+        || base.starts_with("app.")
+        || base.starts_with("server.")
+        || base.contains("application.")
+    {
+        return 0;
+    }
+    if base.contains("service")
+        || base.contains("usecase")
+        || base.contains("manager")
+        || base.contains("worker")
+        || base.contains("scheduler")
+        || base.contains("client")
+        || base.contains("adapter")
+        || base.contains("facade")
+    {
+        return 1;
+    }
+    if base.contains("repository")
+        || base.contains("mapper")
+        || base.contains("dao")
+        || base.contains("store")
+        || base.contains("config")
+    {
+        return 2;
+    }
+    3
+}
+
+/// Zero-I/O extraction of Java/Kotlin package + FQN from every source file path under
+/// `src/main/(java|kotlin)/...`, ensuring 100% cross-module FQN coverage even in huge repos.
+fn populate_java_fqn_from_paths(
+    file_to_slug: &HashMap<String, String>,
+    fqn_map: &mut HashMap<String, String>,
+    pkg_owners: &mut HashMap<String, HashSet<String>>,
+) {
+    for (rel, slug) in file_to_slug {
+        let low = rel.to_lowercase();
+        if !low.ends_with(".java") && !low.ends_with(".kt") {
+            continue;
+        }
+        let parts: Vec<&str> = rel.split('/').collect();
+        let Some(src_idx) = parts.iter().position(|p| p.eq_ignore_ascii_case("src")) else {
+            continue;
+        };
+        if src_idx + 3 >= parts.len()
+            || !parts[src_idx + 1].eq_ignore_ascii_case("main")
+            || (!parts[src_idx + 2].eq_ignore_ascii_case("java")
+                && !parts[src_idx + 2].eq_ignore_ascii_case("kotlin"))
+        {
+            continue;
+        }
+        let pkg_parts = &parts[src_idx + 3..parts.len() - 1];
+        if pkg_parts.is_empty() {
+            continue;
+        }
+        let pkg = pkg_parts.join(".");
+        pkg_owners.entry(pkg.clone()).or_default().insert(slug.clone());
+        if let Some(stem) = Path::new(rel).file_stem().and_then(|s| s.to_str()) {
+            fqn_map.insert(format!("{pkg}.{stem}"), slug.clone());
+        }
+    }
+}
+
+fn match_subproject_to_slug(
+    candidate_path: &str,
+    dir_to_slug: &HashMap<String, String>,
+    used_slugs: &HashSet<String>,
+) -> Option<String> {
+    let clean = candidate_path.trim().trim_matches(':').trim_matches('/');
+    if clean.is_empty() {
+        return None;
+    }
+    let slash_path = clean.replace(':', "/");
+    let kebab_path = slash_path
+        .split('/')
+        .map(camel_to_kebab)
+        .collect::<Vec<_>>()
+        .join("/");
+
+    for probe in [slash_path.as_str(), kebab_path.as_str()] {
+        if let Some(slug) = dir_to_slug.get(probe) {
+            return Some(slug.clone());
+        }
+        for (dir, slug) in dir_to_slug {
+            if dir.eq_ignore_ascii_case(probe)
+                || dir.ends_with(&format!("/{probe}"))
+                || dir.to_lowercase().ends_with(&format!("/{}", probe.to_lowercase()))
+            {
+                return Some(slug.clone());
+            }
+        }
+        let tail = probe.split('/').next_back().unwrap_or(probe);
+        let tail_slug = sanitize_slug(tail);
+        if !tail_slug.is_empty() && used_slugs.contains(&tail_slug) {
+            return Some(tail_slug);
+        }
+    }
+    None
+}
+
+/// Parse Gradle (`build.gradle`, `build.gradle.kts`) and Maven (`pom.xml`) multi-module
+/// build files to extract exact subproject-to-subproject dependency edges.
+fn extract_jvm_build_dependencies(
+    repo_root: &Path,
+    files: &[String],
+    dir_to_slug: &HashMap<String, String>,
+    used_slugs: &HashSet<String>,
+) -> Vec<(String, String)> {
+    let mut edges = Vec::new();
+
+    static GRADLE_PROJECT_RE: OnceLock<Regex> = OnceLock::new();
+    static GRADLE_ACCESSOR_RE: OnceLock<Regex> = OnceLock::new();
+    static POM_PARENT_RE: OnceLock<Regex> = OnceLock::new();
+    static POM_DEPS_RE: OnceLock<Regex> = OnceLock::new();
+    static POM_ARTIFACT_RE: OnceLock<Regex> = OnceLock::new();
+
+    let gradle_proj_re = GRADLE_PROJECT_RE.get_or_init(|| {
+        Regex::new(r#"project\s*\(\s*(?:path\s*[:=]\s*)?['"]([^'"]+)['"]"#).unwrap()
+    });
+    let gradle_acc_re = GRADLE_ACCESSOR_RE.get_or_init(|| {
+        Regex::new(r"\bprojects\.([A-Za-z0-9_.]+)").unwrap()
+    });
+    let pom_parent_re = POM_PARENT_RE.get_or_init(|| Regex::new(r"(?s)<parent>.*?</parent>").unwrap());
+    let pom_deps_re = POM_DEPS_RE.get_or_init(|| Regex::new(r"(?s)<dependencies>.*?</dependencies>").unwrap());
+    let pom_art_re = POM_ARTIFACT_RE.get_or_init(|| Regex::new(r"<artifactId>\s*([^<\s]+)\s*</artifactId>").unwrap());
+
+    // 1. Gradle subproject dependencies
+    for rel in files {
+        let base = Path::new(rel)
+            .file_name()
+            .and_then(|s| s.to_str())
+            .unwrap_or("")
+            .to_lowercase();
+        if base != "build.gradle" && base != "build.gradle.kts" {
+            continue;
+        }
+        let sub_dir = Path::new(rel)
+            .parent()
+            .map(|p| p.to_string_lossy().replace('\\', "/"))
+            .unwrap_or_default();
+        if sub_dir.is_empty() {
+            continue;
+        }
+        let Some(from_slug) = match_subproject_to_slug(&sub_dir, dir_to_slug, used_slugs) else {
+            continue;
+        };
+        let content = read_safe_snippet(repo_root, rel, 64_000);
+        for caps in gradle_proj_re.captures_iter(&content) {
+            if let Some(target) = match_subproject_to_slug(&caps[1], dir_to_slug, used_slugs) {
+                if target != from_slug {
+                    edges.push((from_slug.clone(), target));
+                }
+            }
+        }
+        for caps in gradle_acc_re.captures_iter(&content) {
+            let path_like = caps[1].replace('.', "/");
+            if let Some(target) = match_subproject_to_slug(&path_like, dir_to_slug, used_slugs) {
+                if target != from_slug {
+                    edges.push((from_slug.clone(), target));
+                }
+            }
+        }
+    }
+
+    // 2. Maven multi-module pom.xml dependencies
+    let mut artifact_to_slug: HashMap<String, String> = HashMap::new();
+    let mut pom_entries: Vec<(String, String)> = Vec::new();
+    for rel in files {
+        let base = Path::new(rel)
+            .file_name()
+            .and_then(|s| s.to_str())
+            .unwrap_or("")
+            .to_lowercase();
+        if base != "pom.xml" {
+            continue;
+        }
+        let sub_dir = Path::new(rel)
+            .parent()
+            .map(|p| p.to_string_lossy().replace('\\', "/"))
+            .unwrap_or_default();
+        if sub_dir.is_empty() {
+            continue;
+        }
+        let Some(slug) = match_subproject_to_slug(&sub_dir, dir_to_slug, used_slugs) else {
+            continue;
+        };
+        let content = read_safe_snippet(repo_root, rel, 64_000);
+        let without_parent = pom_parent_re.replace_all(&content, "");
+        let header_only = pom_deps_re.replace_all(&without_parent, "");
+        if let Some(caps) = pom_art_re.captures(&header_only) {
+            artifact_to_slug.insert(caps[1].to_string(), slug.clone());
+        }
+        pom_entries.push((slug, content));
+    }
+
+    for (from_slug, content) in pom_entries {
+        for dep_block in pom_deps_re.find_iter(&content) {
+            for caps in pom_art_re.captures_iter(dep_block.as_str()) {
+                let art = &caps[1];
+                let target = artifact_to_slug
+                    .get(art)
+                    .cloned()
+                    .or_else(|| match_subproject_to_slug(art, dir_to_slug, used_slugs));
+                if let Some(t) = target {
+                    if t != from_slug {
+                        edges.push((from_slug.clone(), t));
+                    }
+                }
+            }
+        }
+    }
+
+    edges
+}
+
 fn extract_clusters_and_routes(
     repo_root: &Path,
     files: &[String],
@@ -1054,13 +1300,14 @@ fn extract_clusters_and_routes(
         ranked.push(("misc".to_string(), overflow));
     }
 
-    // Build slug map
+    // Build slug map (strip redundant monorepo container prefixes for clean node names)
     let mut used_slugs = HashSet::new();
     let mut clusters_meta: Vec<(String, String, Vec<String>)> = Vec::new();
     let mut file_to_slug: HashMap<String, String> = HashMap::new();
     let mut dir_to_slug: HashMap<String, String> = HashMap::new();
 
-    for (dir, cfiles) in ranked {
+    for (dir, mut cfiles) in ranked {
+        cfiles.sort_by(|a, b| file_priority_score(a).cmp(&file_priority_score(b)).then_with(|| a.cmp(b)));
         let raw_slug = if dir == "root" {
             "core-root".to_string()
         } else {
@@ -1068,6 +1315,11 @@ fn extract_clusters_and_routes(
                 .strip_prefix("src/features/")
                 .or_else(|| dir.strip_prefix("src/modules/"))
                 .or_else(|| dir.strip_prefix("src/domains/"))
+                .or_else(|| dir.strip_prefix("modules/"))
+                .or_else(|| dir.strip_prefix("services/"))
+                .or_else(|| dir.strip_prefix("apps/"))
+                .or_else(|| dir.strip_prefix("packages/"))
+                .or_else(|| dir.strip_prefix("crates/"))
                 .or_else(|| dir.strip_prefix("src/"))
                 .or_else(|| dir.strip_prefix("lib/"))
                 .unwrap_or(&dir);
@@ -1089,16 +1341,20 @@ fn extract_clusters_and_routes(
     // Build polyglot import index (tsconfig/vite aliases, go.mod, Cargo.toml)
     let mut import_index = build_repo_import_index(repo_root, files);
 
-    // Parallel tree-sitter AST analysis across up to 40 representative files per cluster (total cap 4000)
+    // Zero-I/O 100% Java/Kotlin path-based FQN & package index across all files in the repo
+    let mut java_pkg_owners: HashMap<String, HashSet<String>> = HashMap::new();
+    populate_java_fqn_from_paths(&file_to_slug, &mut import_index.java_fqn_to_slug, &mut java_pkg_owners);
+
+    // Parallel tree-sitter AST analysis across up to 500 prioritized files per cluster (total cap 10,000)
     let files_to_parse: Vec<(String, String)> = clusters_meta
         .iter()
         .flat_map(|(slug, _, cfiles)| {
             cfiles
                 .iter()
-                .take(40)
+                .take(500)
                 .map(move |f| (slug.clone(), f.clone()))
         })
-        .take(4000)
+        .take(10_000)
         .collect();
 
     let parsed_results: Vec<(String, String, crate::ast::FileAstFacts)> = files_to_parse
@@ -1116,13 +1372,13 @@ fn extract_clusters_and_routes(
 
     let ast_files_parsed = parsed_results.iter().filter(|(_, _, f)| f.used_tree_sitter).count();
 
-    // Populate Java/Kotlin package & FQN lookup maps from parsed AST facts
+    // Merge AST-extracted Java/Kotlin packages & declared symbols into FQN/package index
     for (slug, rel, facts) in &parsed_results {
         if !facts.package_name.is_empty() {
-            import_index
-                .java_pkg_to_slug
+            java_pkg_owners
                 .entry(facts.package_name.clone())
-                .or_insert_with(|| slug.clone());
+                .or_default()
+                .insert(slug.clone());
             if let Some(stem) = Path::new(rel).file_stem().and_then(|s| s.to_str()) {
                 import_index
                     .java_fqn_to_slug
@@ -1137,10 +1393,29 @@ fn extract_clusters_and_routes(
             }
         }
     }
+    // Only bind unambiguous packages (owned by a single cluster) to avoid false parent-package edges
+    for (pkg, owners) in java_pkg_owners {
+        if owners.len() == 1 {
+            if let Some(only_slug) = owners.into_iter().next() {
+                import_index.java_pkg_to_slug.insert(pkg, only_slug);
+            }
+        }
+    }
 
     let mut symbols_by_slug: HashMap<String, Vec<CodeSymbol>> = HashMap::new();
-    let mut imports_by_slug: HashMap<String, BTreeSet<String>> = HashMap::new();
+    let mut import_weights_by_slug: HashMap<String, HashMap<String, usize>> = HashMap::new();
     let mut routes: Vec<RouteInfo> = Vec::new();
+
+    // Seed exact Gradle/Maven subproject dependency graph edges with high confidence weight
+    for (from_slug, target_slug) in
+        extract_jvm_build_dependencies(repo_root, files, &dir_to_slug, &used_slugs)
+    {
+        *import_weights_by_slug
+            .entry(from_slug)
+            .or_default()
+            .entry(target_slug)
+            .or_insert(0) += 10;
+    }
 
     for (slug, rel, facts) in parsed_results {
         let sym_entry = symbols_by_slug.entry(slug.clone()).or_default();
@@ -1149,7 +1424,7 @@ fn extract_clusters_and_routes(
                 sym_entry.push(s);
             }
         }
-        let imp_entry = imports_by_slug.entry(slug.clone()).or_default();
+        let imp_entry = import_weights_by_slug.entry(slug.clone()).or_default();
         for spec in facts.imports {
             if let Some(target) = resolve_import_to_cluster(
                 &rel,
@@ -1160,13 +1435,13 @@ fn extract_clusters_and_routes(
                 &used_slugs,
             ) {
                 if target != slug {
-                    imp_entry.insert(target);
+                    *imp_entry.entry(target).or_insert(0) += 1;
                 }
             }
         }
         for mut r in facts.routes {
             r.cluster_slug = slug.clone();
-            if routes.len() < 60 {
+            if routes.len() < 200 {
                 routes.push(r);
             }
         }
@@ -1177,10 +1452,12 @@ fn extract_clusters_and_routes(
         .map(|(slug, dir, cfiles)| {
             let layer = infer_layer_from_dir(&dir, &cfiles, repo_profile);
             let symbols = symbols_by_slug.remove(&slug).unwrap_or_default();
-            let imports: Vec<String> = imports_by_slug
+            let mut weighted: Vec<(String, usize)> = import_weights_by_slug
                 .remove(&slug)
-                .map(|s| s.into_iter().take(12).collect())
+                .map(|m| m.into_iter().collect())
                 .unwrap_or_default();
+            weighted.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+            let imports: Vec<String> = weighted.into_iter().take(24).map(|(s, _)| s).collect();
             ModuleCluster {
                 slug,
                 dir,

@@ -893,6 +893,133 @@ fn test_update_version_comparison_and_target() {
     assert!(current_target_spec().is_ok());
 }
 
+#[test]
+fn test_spring_multimodule_gradle_maven_and_large_cluster_coverage() {
+    let tmp = TempDir::new().unwrap();
+
+    // 1. Multi-module Gradle Spring Boot repo (like modules/api-workflow, common, domain, sso-editor)
+    let gradle_repo = tmp.path().join("spring-gradle");
+    fs::create_dir_all(gradle_repo.join("modules/common/src/main/java/com/acme/common")).unwrap();
+    fs::create_dir_all(gradle_repo.join("modules/domain/src/main/java/com/acme/domain")).unwrap();
+    fs::create_dir_all(gradle_repo.join("modules/api-workflow/src/main/java/com/acme/workflow/controller")).unwrap();
+    fs::create_dir_all(gradle_repo.join("modules/sso-editor/src/main/java/com/acme/sso")).unwrap();
+
+    fs::write(
+        gradle_repo.join("modules/common/build.gradle"),
+        "plugins { id 'java-library' }\n",
+    )
+    .unwrap();
+    fs::write(
+        gradle_repo.join("modules/common/src/main/java/com/acme/common/ErrorCodes.java"),
+        "package com.acme.common;\npublic class ErrorCodes { public static final String NOT_FOUND = \"404\"; }\n",
+    )
+    .unwrap();
+
+    // Create 65 Java files in modules/domain (exceeds old 40-file cap!)
+    fs::write(
+        gradle_repo.join("modules/domain/build.gradle.kts"),
+        "dependencies {\n    implementation(project(\":modules:common\"))\n}\n",
+    )
+    .unwrap();
+    for i in 0..65 {
+        fs::write(
+            gradle_repo.join(format!("modules/domain/src/main/java/com/acme/domain/Entity{i:02}.java")),
+            format!("package com.acme.domain;\npublic class Entity{i:02} {{ public int id() {{ return {i}; }} }}\n"),
+        )
+        .unwrap();
+    }
+
+    // api-workflow uses Gradle type-safe accessor for domain + static import from common + imports Entity64 (past #40)
+    fs::write(
+        gradle_repo.join("modules/api-workflow/build.gradle.kts"),
+        "dependencies {\n    implementation(projects.modules.domain)\n}\n",
+    )
+    .unwrap();
+    fs::write(
+        gradle_repo.join("modules/api-workflow/src/main/java/com/acme/workflow/controller/WorkflowController.java"),
+        r#"package com.acme.workflow.controller;
+import static com.acme.common.ErrorCodes.NOT_FOUND;
+import com.acme.domain.Entity64;
+import org.springframework.web.bind.annotation.*;
+
+@RestController
+@RequestMapping("/api/workflows")
+public class WorkflowController {
+    @GetMapping("/{id}")
+    public Entity64 getOne() { return new Entity64(); }
+}
+"#,
+    )
+    .unwrap();
+
+    fs::write(
+        gradle_repo.join("modules/sso-editor/build.gradle"),
+        "dependencies {\n    implementation project(':modules:common')\n}\n",
+    )
+    .unwrap();
+    fs::write(
+        gradle_repo.join("modules/sso-editor/src/main/java/com/acme/sso/SsoEditorService.java"),
+        "package com.acme.sso;\npublic class SsoEditorService {}\n",
+    )
+    .unwrap();
+
+    let scan = scan_repo(&gradle_repo, 10, true, 16);
+    assert_eq!(scan.repo_profile, "backend");
+    let clusters = scan.module_clusters.unwrap();
+    let slugs: Vec<&str> = clusters.iter().map(|c| c.slug.as_str()).collect();
+    assert!(slugs.contains(&"api-workflow"), "clean slug expected, got {:?}", slugs);
+    assert!(slugs.contains(&"common"), "clean slug expected, got {:?}", slugs);
+    assert!(slugs.contains(&"domain"), "clean slug expected, got {:?}", slugs);
+    assert!(slugs.contains(&"sso-editor"), "clean slug expected, got {:?}", slugs);
+
+    let wf = clusters.iter().find(|c| c.slug == "api-workflow").unwrap();
+    assert!(wf.imports.contains(&"domain".to_string()), "api-workflow -> domain missing: {:?}", wf.imports);
+    assert!(wf.imports.contains(&"common".to_string()), "api-workflow -> common (static import) missing: {:?}", wf.imports);
+
+    let dom = clusters.iter().find(|c| c.slug == "domain").unwrap();
+    assert!(dom.imports.contains(&"common".to_string()), "Gradle project(':modules:common') missing: {:?}", dom.imports);
+    let parsed_count = scan.ast_files_parsed.unwrap_or(0);
+    assert!(parsed_count >= 68, "expected all 68+ Java files parsed beyond 40 cap, got {parsed_count}");
+
+    let sso = clusters.iter().find(|c| c.slug == "sso-editor").unwrap();
+    assert_ne!(sso.layer, "fe", "backend Spring module sso-editor must not be classified as FE");
+    assert!(sso.imports.contains(&"common".to_string()), "sso-editor -> common Gradle edge missing: {:?}", sso.imports);
+
+    // 2. Multi-module Maven pom.xml dependency graph
+    let mvn_repo = tmp.path().join("spring-maven");
+    fs::create_dir_all(mvn_repo.join("modules/core-lib/src/main/java/com/acme/core")).unwrap();
+    fs::create_dir_all(mvn_repo.join("modules/order-app/src/main/java/com/acme/order")).unwrap();
+    fs::write(
+        mvn_repo.join("modules/core-lib/pom.xml"),
+        "<project><parent><artifactId>parent-pom</artifactId></parent><artifactId>acme-core-lib</artifactId></project>",
+    )
+    .unwrap();
+    fs::write(
+        mvn_repo.join("modules/core-lib/src/main/java/com/acme/core/CoreBean.java"),
+        "package com.acme.core;\npublic class CoreBean {}\n",
+    )
+    .unwrap();
+    fs::write(
+        mvn_repo.join("modules/order-app/pom.xml"),
+        "<project><parent><artifactId>parent-pom</artifactId></parent><artifactId>acme-order-app</artifactId><dependencies><dependency><groupId>com.acme</groupId><artifactId>acme-core-lib</artifactId></dependency></dependencies></project>",
+    )
+    .unwrap();
+    fs::write(
+        mvn_repo.join("modules/order-app/src/main/java/com/acme/order/OrderApp.java"),
+        "package com.acme.order;\npublic class OrderApp {}\n",
+    )
+    .unwrap();
+
+    let mvn_scan = scan_repo(&mvn_repo, 10, true, 16);
+    let mvn_clusters = mvn_scan.module_clusters.unwrap();
+    let order_mod = mvn_clusters.iter().find(|c| c.slug == "order-app").expect("order-app cluster");
+    assert!(
+        order_mod.imports.contains(&"core-lib".to_string()),
+        "expected Maven pom.xml edge order-app -> core-lib, got {:?}",
+        order_mod.imports
+    );
+}
+
 
 
 
