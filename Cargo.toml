@@ -1,0 +1,43 @@
+[package]
+name = "vibe-debt"
+version = "1.0.0"
+edition = "2021"
+description = "Zero-footprint codebase ontology & comprehension-debt engine with native tree-sitter AST scanning and an embedded offline HTML viewer."
+license = "MIT"
+repository = "https://github.com/SeungJin051/vibe-debt"
+keywords = ["ai-agents", "mcp", "ontology", "tree-sitter", "architecture"]
+categories = ["command-line-utilities", "development-tools"]
+
+[[bin]]
+name = "vibe-debt"
+path = "src/main.rs"
+
+[dependencies]
+axum = { version = "0.8", default-features = false, features = ["http1", "json", "query", "tokio"] }
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+clap = { version = "4.5", features = ["derive"] }
+dirs = "6"
+ignore = "0.4"
+notify = { version = "8", default-features = false, features = ["macos_kqueue"] }
+rayon = "1.10"
+regex = "1.11"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "sync", "time", "signal", "io-util"] }
+tokio-stream = { version = "0.1", features = ["sync"] }
+tree-sitter = "0.25"
+tree-sitter-go = "0.25"
+tree-sitter-java = "0.23"
+tree-sitter-javascript = "0.25"
+tree-sitter-python = "0.25"
+tree-sitter-rust = "0.24"
+tree-sitter-typescript = "0.23"
+
+[dev-dependencies]
+tempfile = "3"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+strip = true

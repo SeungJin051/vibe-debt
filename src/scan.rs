@@ -1,0 +1,1357 @@
+//! Fast parallel polyglot repository scanner (`vibe-debt scan`).
+//! Uses `ignore` + `rayon` + native `tree-sitter` AST extraction for exact symbols,
+//! import graphs, HTTP routes, DB schemas, CI/CD pipelines, and infra configs.
+
+use crate::ast::{analyze_source_file, CodeSymbol, RouteInfo};
+use crate::git::{get_file_hotspots, get_head_short_sha, get_repo_root, list_repo_files_fast, sanitize_slug, FileHotspot};
+use ignore::WalkBuilder;
+use rayon::prelude::*;
+use regex::Regex;
+use serde::Serialize;
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::fs;
+use std::io::Read;
+use std::path::Path;
+use std::sync::OnceLock;
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DirCount {
+    pub dir: String,
+    pub file_count: usize,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ModuleCluster {
+    pub slug: String,
+    pub dir: String,
+    pub layer: String,
+    pub file_count: usize,
+    pub files: Vec<String>,
+    pub symbols: Vec<CodeSymbol>,
+    pub imports: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ExtractedTable {
+    pub name: String,
+    pub pk: String,
+    pub columns: Vec<String>,
+    pub fks: Vec<String>,
+    pub source_file: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ExtractedSchema {
+    pub slug: String,
+    pub title: String,
+    pub engine: String,
+    pub source_files: Vec<String>,
+    pub table_count: usize,
+    pub fk_count: usize,
+    pub tables: Vec<ExtractedTable>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ExtractedStage {
+    pub name: String,
+    pub condition: String,
+    pub runs: String,
+    pub target: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ExtractedPipeline {
+    pub slug: String,
+    pub title: String,
+    pub provider: String,
+    pub trigger: String,
+    pub source_files: Vec<String>,
+    pub stages: Vec<ExtractedStage>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ExtractedInfra {
+    pub slug: String,
+    pub title: String,
+    pub provider: String,
+    pub region: String,
+    pub services: Vec<String>,
+    pub ports: Vec<String>,
+    pub env_var_names: Vec<String>,
+    pub source_files: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ScanReport {
+    pub repo_root: String,
+    pub head_commit: String,
+    pub repo_profile: String,
+    pub total_files: usize,
+    pub stacks: Vec<String>,
+    pub manifests: Vec<String>,
+    pub top_directories: Vec<DirCount>,
+    pub entrypoints: Vec<String>,
+    pub infra_files: Vec<String>,
+    pub schema_files: Vec<String>,
+    pub pipeline_files: Vec<String>,
+    pub hotspots: Vec<FileHotspot>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub deep: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ast_files_parsed: Option<usize>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub module_clusters: Option<Vec<ModuleCluster>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub routes: Option<Vec<RouteInfo>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub extracted_schemas: Option<Vec<ExtractedSchema>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub extracted_pipelines: Option<Vec<ExtractedPipeline>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub extracted_infra: Option<Vec<ExtractedInfra>>,
+}
+
+const IGNORE_DIRS: &[&str] = &[
+    ".git",
+    "node_modules",
+    "dist",
+    "build",
+    ".next",
+    ".nuxt",
+    ".svelte-kit",
+    "target",
+    "vendor",
+    "__pycache__",
+    ".venv",
+    "venv",
+    "coverage",
+    ".turbo",
+];
+
+fn stack_for_manifest(base_lower: &str) -> Option<&'static str> {
+    match base_lower {
+        "package.json" => Some("node/js"),
+        "tsconfig.json" => Some("typescript"),
+        "go.mod" => Some("go"),
+        "cargo.toml" => Some("rust"),
+        "pyproject.toml" | "requirements.txt" => Some("python"),
+        "pom.xml" => Some("java/maven"),
+        "build.gradle" => Some("java/gradle"),
+        "build.gradle.kts" => Some("kotlin/gradle"),
+        "gemfile" => Some("ruby"),
+        "composer.json" => Some("php"),
+        _ => None,
+    }
+}
+
+fn is_code_file(rel: &str) -> bool {
+    matches!(
+        Path::new(rel)
+            .extension()
+            .and_then(|e| e.to_str())
+            .map(|e| e.to_lowercase())
+            .as_deref(),
+        Some(
+            "ts" | "tsx"
+                | "mts"
+                | "cts"
+                | "js"
+                | "jsx"
+                | "mjs"
+                | "cjs"
+                | "vue"
+                | "svelte"
+                | "py"
+                | "go"
+                | "rs"
+                | "java"
+                | "kt"
+                | "rb"
+                | "php"
+        )
+    )
+}
+
+fn walk_repo_files(root: &Path, max_files: usize) -> Vec<String> {
+    let mut out = Vec::new();
+    let walker = WalkBuilder::new(root)
+        .hidden(false)
+        .git_ignore(true)
+        .git_global(false)
+        .git_exclude(true)
+        .filter_entry(|e| {
+            if e.file_type().map(|ft| ft.is_dir()).unwrap_or(false) {
+                if let Some(name) = e.file_name().to_str() {
+                    return !IGNORE_DIRS.contains(&name);
+                }
+            }
+            true
+        })
+        .build();
+
+    for entry in walker.flatten() {
+        if out.len() >= max_files {
+            break;
+        }
+        if entry.file_type().map(|ft| ft.is_file()).unwrap_or(false) {
+            if let Ok(rel) = entry.path().strip_prefix(root) {
+                let s = rel.to_string_lossy().replace('\\', "/");
+                if !s.is_empty() {
+                    out.push(s);
+                }
+            }
+        }
+    }
+    out.sort();
+    out
+}
+
+fn is_entrypoint(rel: &str) -> bool {
+    static BASE_RE: OnceLock<Regex> = OnceLock::new();
+    static PATH_RE: OnceLock<Regex> = OnceLock::new();
+    let lower = rel.to_lowercase();
+    let base = Path::new(&lower)
+        .file_name()
+        .and_then(|s| s.to_str())
+        .unwrap_or("");
+    let base_re = BASE_RE.get_or_init(|| {
+        Regex::new(r"^(?:index|main|server|app|cli)\.(?:ts|tsx|js|mjs|cjs|py|go|rs|rb|java|kt|php)$")
+            .unwrap()
+    });
+    if base_re.is_match(base) && lower.split('/').count() <= 4 {
+        return true;
+    }
+    let path_re = PATH_RE.get_or_init(|| {
+        Regex::new(r"(?:^|/)(?:bin/[^/]+\.(?:ts|js|mjs|cjs|sh|py)|cmd/[^/]+/main\.go|src/routes/|app/api/.*route\.(?:ts|js))$").unwrap()
+    });
+    path_re.is_match(&lower)
+}
+
+fn is_infra_file(rel: &str) -> bool {
+    static INFRA_RE: OnceLock<Regex> = OnceLock::new();
+    static DIR_RE: OnceLock<Regex> = OnceLock::new();
+    let lower = rel.to_lowercase();
+    let base = Path::new(&lower)
+        .file_name()
+        .and_then(|s| s.to_str())
+        .unwrap_or("");
+    let infra_re = INFRA_RE.get_or_init(|| {
+        Regex::new(r"^(?:nginx.*\.conf|caddyfile|dockerfile(?:\..+)?|docker-compose.*\.ya?ml|compose.*\.ya?ml|fly\.toml|vercel\.json|railway\.json|serverless\.ya?ml|chart\.yaml)$").unwrap()
+    });
+    if infra_re.is_match(base) || base.ends_with(".tf") {
+        return true;
+    }
+    let dir_re = DIR_RE.get_or_init(|| {
+        Regex::new(r"(?:^|/)(?:k8s|kubernetes|helm|deploy|infra|terraform)/.*\.(?:ya?ml|tf|conf)$")
+            .unwrap()
+    });
+    dir_re.is_match(&lower)
+}
+
+fn is_schema_file(rel: &str) -> bool {
+    static DIR_RE: OnceLock<Regex> = OnceLock::new();
+    static DB_RE: OnceLock<Regex> = OnceLock::new();
+    let lower = rel.to_lowercase();
+    let base = Path::new(&lower)
+        .file_name()
+        .and_then(|s| s.to_str())
+        .unwrap_or("");
+    if matches!(base, "schema.prisma" | "schema.rb" | "models.py") || base.ends_with(".prisma") {
+        return true;
+    }
+    let dir_re = DIR_RE.get_or_init(|| {
+        Regex::new(r"(?:^|/)(?:migrations?|drizzle|alembic|schemas?|sql|entities|models)/.*\.(?:sql|ts|js|py|java|kt)$").unwrap()
+    });
+    let db_re = DB_RE.get_or_init(|| Regex::new(r"(?:^|/)db/.*\.(?:sql|ts|js|py|rb)$").unwrap());
+    dir_re.is_match(&lower) || db_re.is_match(&lower)
+}
+
+fn is_pipeline_file(rel: &str) -> bool {
+    static GHA_RE: OnceLock<Regex> = OnceLock::new();
+    let lower = rel.to_lowercase();
+    let base = Path::new(&lower)
+        .file_name()
+        .and_then(|s| s.to_str())
+        .unwrap_or("");
+    let gha = GHA_RE.get_or_init(|| Regex::new(r"^\.github/workflows/.+\.ya?ml$").unwrap());
+    gha.is_match(&lower)
+        || matches!(
+            base,
+            ".gitlab-ci.yml" | "jenkinsfile" | "cloudbuild.yaml" | "cloudbuild.yml"
+        )
+        || lower == ".circleci/config.yml"
+}
+
+fn is_test_or_generated(rel: &str) -> bool {
+    static TEST_DIR: OnceLock<Regex> = OnceLock::new();
+    static TEST_EXT: OnceLock<Regex> = OnceLock::new();
+    let lower = rel.to_lowercase();
+    if lower.ends_with(".d.ts") || lower.ends_with(".min.js") || lower.ends_with("_test.go") {
+        return true;
+    }
+    let base = Path::new(&lower)
+        .file_name()
+        .and_then(|s| s.to_str())
+        .unwrap_or("");
+    if base.starts_with("test_") && base.ends_with(".py") {
+        return true;
+    }
+    let dir_re = TEST_DIR.get_or_init(|| {
+        Regex::new(r"(?:^|/)(?:tests?|__tests__|__mocks__|specs?|fixtures?|examples?|e2e|mocks)/")
+            .unwrap()
+    });
+    let ext_re = TEST_EXT.get_or_init(|| Regex::new(r"\.(?:test|spec|stories)\.[a-z]+$").unwrap());
+    dir_re.is_match(&lower) || ext_re.is_match(&lower)
+}
+
+fn read_safe_snippet(repo_root: &Path, rel: &str, max_bytes: usize) -> String {
+    let full = repo_root.join(rel);
+    let Ok(mut file) = fs::File::open(&full) else {
+        return String::new();
+    };
+    let mut buf = vec![0u8; max_bytes];
+    let Ok(n) = file.read(&mut buf) else {
+        return String::new();
+    };
+    buf.truncate(n);
+    String::from_utf8_lossy(&buf).to_string()
+}
+
+pub fn detect_repo_profile(repo_root: &Path, prelisted_files: Option<&[String]>) -> String {
+    if !repo_root.exists() {
+        return "fullstack".to_string();
+    }
+    let owned;
+    let files: &[String] = match prelisted_files {
+        Some(f) => f,
+        None => {
+            owned = list_repo_files_fast(repo_root).unwrap_or_else(|| walk_repo_files(repo_root, 20_000));
+            &owned
+        }
+    };
+    if files.is_empty() {
+        return "library".to_string();
+    }
+
+    static SUB_PKG: OnceLock<Regex> = OnceLock::new();
+    let sub_pkg_re = SUB_PKG
+        .get_or_init(|| Regex::new(r"(?i)^(?:apps|packages|services)/[^/]+/package\.json$").unwrap());
+    let mut pkg_paths = vec!["package.json".to_string()];
+    for f in files.iter().filter(|f| sub_pkg_re.is_match(f)).take(4) {
+        pkg_paths.push(f.clone());
+    }
+    let mut pkg_text = String::new();
+    for rel in pkg_paths {
+        let s = read_safe_snippet(repo_root, &rel, 16_000);
+        if !s.is_empty() {
+            pkg_text.push('\n');
+            pkg_text.push_str(&s);
+        }
+    }
+
+    static UI_EXT: OnceLock<Regex> = OnceLock::new();
+    static FE_PKG: OnceLock<Regex> = OnceLock::new();
+    static BE_LANG: OnceLock<Regex> = OnceLock::new();
+    static BE_PKG: OnceLock<Regex> = OnceLock::new();
+    static SRV_DIR: OnceLock<Regex> = OnceLock::new();
+
+    let ui_ext = UI_EXT.get_or_init(|| Regex::new(r"(?i)\.(?:tsx|jsx|vue|svelte|astro)$").unwrap());
+    let fe_pkg = FE_PKG.get_or_init(|| {
+        Regex::new(r#"(?i)"(?:react|react-dom|react-native|expo|vue|nuxt|svelte|next|@angular/core|solid-js|preact|astro)""#).unwrap()
+    });
+    let be_lang = BE_LANG.get_or_init(|| Regex::new(r"(?i)\.(?:go|rs|py|java|kt|rb|php|cs)$").unwrap());
+    let be_pkg = BE_PKG.get_or_init(|| {
+        Regex::new(r#"(?i)"(?:express|fastify|koa|@nestjs/core|hono|elysia|@trpc/server|prisma|@prisma/client|drizzle-orm|typeorm|sequelize|mongoose|pg|mysql2|better-sqlite3|firebase-admin)""#).unwrap()
+    });
+    let srv_dir = SRV_DIR.get_or_init(|| {
+        Regex::new(r"(?i)(?:^|/)(?:app/api|pages/api|apps/(?:api|server|backend)|services/[^/]+|server|backend|cmd)/.*\.(?:ts|js|mjs|cjs|py|go|rs|java|kt|rb)$").unwrap()
+    });
+
+    let ui_count = files.iter().filter(|f| ui_ext.is_match(f)).count();
+    let has_index_html = files.iter().any(|f| {
+        let low = f.to_lowercase();
+        low == "index.html" || low.ends_with("/index.html")
+    });
+    let has_vite_web = pkg_text.to_lowercase().contains("\"vite\"") && (has_index_html || ui_count > 0);
+    let has_frontend = fe_pkg.is_match(&pkg_text) || has_vite_web || ui_count >= 2;
+
+    let backend_lang_count = files
+        .iter()
+        .filter(|f| be_lang.is_match(f) && !is_test_or_generated(f))
+        .count();
+    let has_real_db = files.iter().any(|f| {
+        let low = f.to_lowercase();
+        low.ends_with(".prisma") || low.ends_with("schema.rb") || low.ends_with(".sql")
+    });
+    let has_backend = backend_lang_count >= 2
+        || be_pkg.is_match(&pkg_text)
+        || files.iter().any(|f| srv_dir.is_match(f))
+        || has_real_db;
+
+    match (has_frontend, has_backend) {
+        (true, true) => "fullstack".to_string(),
+        (true, false) => "frontend".to_string(),
+        (false, true) => "backend".to_string(),
+        (false, false) => "library".to_string(),
+    }
+}
+
+fn infer_layer_from_dir(dir: &str, files: &[String], repo_profile: &str) -> String {
+    let sample = files.iter().take(8).cloned().collect::<Vec<_>>().join(" ");
+    let lower = format!("{dir} {sample}").to_lowercase();
+    let has_ui = files.iter().any(|f| {
+        let low = f.to_lowercase();
+        low.ends_with(".tsx")
+            || low.ends_with(".jsx")
+            || low.ends_with(".vue")
+            || low.ends_with(".svelte")
+            || low.ends_with(".css")
+            || low.ends_with(".scss")
+    });
+
+    static FE_INFRA: OnceLock<Regex> = OnceLock::new();
+    static FE_BOUND: OnceLock<Regex> = OnceLock::new();
+    static LIB_INFRA: OnceLock<Regex> = OnceLock::new();
+    static LIB_FE: OnceLock<Regex> = OnceLock::new();
+    static LIB_BOUND: OnceLock<Regex> = OnceLock::new();
+    static FS_BOUND: OnceLock<Regex> = OnceLock::new();
+    static FS_INFRA: OnceLock<Regex> = OnceLock::new();
+    static FS_FE: OnceLock<Regex> = OnceLock::new();
+
+    if repo_profile == "frontend" {
+        let inf = FE_INFRA.get_or_init(|| Regex::new(r"(?:^|/|_|-)(?:infra|deploy|k8s|terraform|docker|build|ci|config|profiles?|targets?|scripts|vite|webpack)(?:/|_| |-|$)").unwrap());
+        if inf.is_match(&lower) {
+            return "infra".to_string();
+        }
+        let bnd = FE_BOUND.get_or_init(|| Regex::new(r"(?:^|/|_|-)(?:api|client|auth|manifest|store|stores|state|hooks?|sdk|http|fetch|query|queries|services?|graphql|rpc|socket|cache|session|token)(?:/|_| |-|$)").unwrap());
+        if bnd.is_match(&lower) && !has_ui {
+            return "boundary".to_string();
+        }
+        return "fe".to_string();
+    }
+
+    if repo_profile == "library" {
+        let inf = LIB_INFRA.get_or_init(|| Regex::new(r"(?:^|/|_|-)(?:infra|deploy|docker|ci|build|scripts)(?:/|_| |-|$)").unwrap());
+        if inf.is_match(&lower) {
+            return "infra".to_string();
+        }
+        let fe = LIB_FE.get_or_init(|| Regex::new(r"(?:^|/|_|-)(?:bin|cli|cmd|commands?|entry|public|index)(?:/|_| |-|$)").unwrap());
+        if fe.is_match(&lower) {
+            return "fe".to_string();
+        }
+        let bnd = LIB_BOUND.get_or_init(|| Regex::new(r"(?:^|/|_|-)(?:adapters?|io|fs|http|client|plugins?|providers?|storage|transport)(?:/|_| |-|$)").unwrap());
+        if bnd.is_match(&lower) {
+            return "boundary".to_string();
+        }
+        return "be".to_string();
+    }
+
+    let bnd = FS_BOUND.get_or_init(|| Regex::new(r"(?:^|/|_|-)(?:gateway|boundary|routes?|controllers?|handlers?|rpc|graphql|api|proxy|middleware|edge|auth|manifest|client)(?:/|_| |-|$)").unwrap());
+    if bnd.is_match(&lower) && !has_ui {
+        return "boundary".to_string();
+    }
+    let inf = FS_INFRA.get_or_init(|| Regex::new(r"(?:^|/|_|-)(?:infra|deploy|k8s|terraform|docker|migrations?|prisma|drizzle|schema|db|database)(?:/|_| |-|$)").unwrap());
+    if inf.is_match(&lower) {
+        return "infra".to_string();
+    }
+    let fe = FS_FE.get_or_init(|| Regex::new(r"(?:^|/|_|-)(?:fe|frontend|web|ui|components|pages|views|hooks|stores|styles|widgets|console|shell|router|features|screens|layouts|dialogs|modals|panels|editor|canvas|builder|dashboard|menu|nav|theme)(?:/|_| |-|$)").unwrap());
+    if has_ui || fe.is_match(&lower) {
+        return "fe".to_string();
+    }
+    if bnd.is_match(&lower) {
+        return "boundary".to_string();
+    }
+    "be".to_string()
+}
+
+fn cluster_key_for_file(rel: &str) -> String {
+    let parts: Vec<&str> = rel.split('/').collect();
+    if parts.len() == 1 {
+        return "root".to_string();
+    }
+    let top = parts[0].to_lowercase();
+    if matches!(top.as_str(), "apps" | "packages" | "services" | "crates" | "modules") && parts.len() >= 2 {
+        if parts.len() >= 5 && matches!(parts[2].to_lowercase().as_str(), "src" | "lib" | "app") {
+            return format!("{}/{}/{}", parts[0], parts[1], parts[3]);
+        }
+        return format!("{}/{}", parts[0], parts[1]);
+    }
+    if matches!(
+        top.as_str(),
+        "src" | "lib" | "app" | "internal" | "pkg" | "cmd" | "scripts" | "server" | "backend" | "frontend"
+    ) {
+        if parts.len() >= 3 {
+            return format!("{}/{}", parts[0], parts[1]);
+        }
+        return parts[0].to_string();
+    }
+    parts[0].to_string()
+}
+
+fn resolve_import_to_cluster(
+    from_file: &str,
+    spec: &str,
+    file_to_slug: &HashMap<String, String>,
+    dir_to_slug: &HashMap<String, String>,
+    known_slugs: &HashSet<String>,
+) -> Option<String> {
+    let from_dir = Path::new(from_file).parent().unwrap_or_else(|| Path::new(""));
+    let clean_spec = spec.trim();
+
+    // 1. Relative JS/TS import: ./foo, ../bar/baz
+    if clean_spec.starts_with('.') {
+        let joined = crate::config::normalize_path(&from_dir.join(clean_spec));
+        let base = joined.to_string_lossy().replace('\\', "/");
+        let base_trimmed = base.trim_start_matches("./");
+        let candidates = [
+            base_trimmed.to_string(),
+            format!("{base_trimmed}.ts"),
+            format!("{base_trimmed}.tsx"),
+            format!("{base_trimmed}.js"),
+            format!("{base_trimmed}.jsx"),
+            format!("{base_trimmed}.mjs"),
+            format!("{base_trimmed}/index.ts"),
+            format!("{base_trimmed}/index.tsx"),
+            format!("{base_trimmed}/index.js"),
+        ];
+        for c in &candidates {
+            if let Some(slug) = file_to_slug.get(c) {
+                return Some(slug.clone());
+            }
+        }
+        for (dir, slug) in dir_to_slug {
+            if base_trimmed == dir || base_trimmed.starts_with(&format!("{dir}/")) {
+                return Some(slug.clone());
+            }
+        }
+    }
+
+    // 2. Rust crate:: / super:: or Python dotted or Go/Java slash/dot segments
+    let normalized = clean_spec
+        .trim_start_matches("@/")
+        .trim_start_matches("~/")
+        .trim_start_matches("crate::")
+        .trim_start_matches("super::")
+        .replace("::", "/")
+        .replace('.', "/");
+    for (dir, slug) in dir_to_slug {
+        let dir_tail = dir.split('/').next_back().unwrap_or(dir);
+        if normalized == *dir
+            || normalized.starts_with(&format!("{dir}/"))
+            || normalized.ends_with(&format!("/{dir}"))
+            || (dir_tail.len() >= 3
+                && normalized
+                    .split('/')
+                    .any(|seg| seg.eq_ignore_ascii_case(dir_tail)))
+        {
+            return Some(slug.clone());
+        }
+    }
+
+    for seg in normalized.split('/') {
+        let candidate = sanitize_slug(seg);
+        if candidate.len() >= 3 && known_slugs.contains(&candidate) {
+            return Some(candidate);
+        }
+    }
+
+    None
+}
+
+fn extract_clusters_and_routes(
+    repo_root: &Path,
+    files: &[String],
+    max_modules: usize,
+    repo_profile: &str,
+) -> (Vec<ModuleCluster>, Vec<RouteInfo>, usize) {
+    let code_files: Vec<String> = files
+        .iter()
+        .filter(|f| is_code_file(f) && !is_test_or_generated(f))
+        .cloned()
+        .collect();
+
+    let mut groups: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    for rel in &code_files {
+        let key = cluster_key_for_file(rel);
+        groups.entry(key).or_default().push(rel.clone());
+    }
+
+    // Sort clusters by file count descending and cap at max_modules
+    let mut ranked: Vec<(String, Vec<String>)> = groups.into_iter().collect();
+    ranked.sort_by(|a, b| b.1.len().cmp(&a.1.len()).then_with(|| a.0.cmp(&b.0)));
+
+    let cap = max_modules.clamp(4, 24);
+    if ranked.len() > cap {
+        let mut overflow = Vec::new();
+        for (_, extra) in ranked.drain(cap - 1..) {
+            overflow.extend(extra);
+        }
+        ranked.push(("misc".to_string(), overflow));
+    }
+
+    // Build slug map
+    let mut used_slugs = HashSet::new();
+    let mut clusters_meta: Vec<(String, String, Vec<String>)> = Vec::new();
+    let mut file_to_slug: HashMap<String, String> = HashMap::new();
+    let mut dir_to_slug: HashMap<String, String> = HashMap::new();
+
+    for (dir, cfiles) in ranked {
+        let raw_slug = if dir == "root" {
+            "core-root".to_string()
+        } else {
+            let trimmed = dir
+                .strip_prefix("src/")
+                .or_else(|| dir.strip_prefix("lib/"))
+                .unwrap_or(&dir);
+            sanitize_slug(trimmed)
+        };
+        let mut slug = raw_slug.clone();
+        let mut suffix = 2;
+        while !used_slugs.insert(slug.clone()) {
+            slug = format!("{raw_slug}-{suffix}");
+            suffix += 1;
+        }
+        dir_to_slug.insert(dir.clone(), slug.clone());
+        for f in &cfiles {
+            file_to_slug.insert(f.clone(), slug.clone());
+        }
+        clusters_meta.push((slug, dir, cfiles));
+    }
+
+    // Parallel tree-sitter AST analysis across up to 40 representative files per cluster (total cap 4000)
+    let files_to_parse: Vec<(String, String)> = clusters_meta
+        .iter()
+        .flat_map(|(slug, _, cfiles)| {
+            cfiles
+                .iter()
+                .take(40)
+                .map(move |f| (slug.clone(), f.clone()))
+        })
+        .take(4000)
+        .collect();
+
+    let parsed_results: Vec<(String, String, crate::ast::FileAstFacts)> = files_to_parse
+        .par_iter()
+        .map(|(slug, rel)| {
+            let content = read_safe_snippet(repo_root, rel, 96_000);
+            let facts = if content.is_empty() {
+                crate::ast::FileAstFacts::default()
+            } else {
+                analyze_source_file(rel, &content)
+            };
+            (slug.clone(), rel.clone(), facts)
+        })
+        .collect();
+
+    let ast_files_parsed = parsed_results.iter().filter(|(_, _, f)| f.used_tree_sitter).count();
+
+    let mut symbols_by_slug: HashMap<String, Vec<CodeSymbol>> = HashMap::new();
+    let mut imports_by_slug: HashMap<String, BTreeSet<String>> = HashMap::new();
+    let mut routes: Vec<RouteInfo> = Vec::new();
+
+    for (slug, rel, facts) in parsed_results {
+        let sym_entry = symbols_by_slug.entry(slug.clone()).or_default();
+        for s in facts.symbols {
+            if sym_entry.len() < 16 {
+                sym_entry.push(s);
+            }
+        }
+        let imp_entry = imports_by_slug.entry(slug.clone()).or_default();
+        for spec in facts.imports {
+            if let Some(target) = resolve_import_to_cluster(
+                &rel,
+                &spec,
+                &file_to_slug,
+                &dir_to_slug,
+                &used_slugs,
+            ) {
+                if target != slug {
+                    imp_entry.insert(target);
+                }
+            }
+        }
+        for mut r in facts.routes {
+            r.cluster_slug = slug.clone();
+            if routes.len() < 60 {
+                routes.push(r);
+            }
+        }
+    }
+
+    let clusters = clusters_meta
+        .into_iter()
+        .map(|(slug, dir, cfiles)| {
+            let layer = infer_layer_from_dir(&dir, &cfiles, repo_profile);
+            let symbols = symbols_by_slug.remove(&slug).unwrap_or_default();
+            let imports: Vec<String> = imports_by_slug
+                .remove(&slug)
+                .map(|s| s.into_iter().take(12).collect())
+                .unwrap_or_default();
+            ModuleCluster {
+                slug,
+                dir,
+                layer,
+                file_count: cfiles.len(),
+                files: cfiles,
+                symbols,
+                imports,
+            }
+        })
+        .collect();
+
+    routes.sort_by(|a, b| a.file.cmp(&b.file).then_with(|| a.line.cmp(&b.line)));
+    (clusters, routes, ast_files_parsed)
+}
+
+fn upsert_table(map: &mut BTreeMap<String, ExtractedTable>, tbl: ExtractedTable) {
+    let key = tbl.name.to_lowercase();
+    if let Some(existing) = map.get_mut(&key) {
+        if existing.pk == "id" && !tbl.pk.is_empty() {
+            existing.pk = tbl.pk;
+        }
+        for c in tbl.columns {
+            if !existing.columns.contains(&c) {
+                existing.columns.push(c);
+            }
+        }
+        for f in tbl.fks {
+            if !existing.fks.contains(&f) {
+                existing.fks.push(f);
+            }
+        }
+    } else {
+        map.insert(key, tbl);
+    }
+}
+
+fn parse_prisma_schema(rel: &str, content: &str, map: &mut BTreeMap<String, ExtractedTable>) {
+    static MODEL_RE: OnceLock<Regex> = OnceLock::new();
+    static FIELD_RE: OnceLock<Regex> = OnceLock::new();
+    static REL_RE: OnceLock<Regex> = OnceLock::new();
+    let model_re = MODEL_RE.get_or_init(|| Regex::new(r"(?s)model\s+([A-Za-z_][A-Za-z0-9_]*)\s*\{([^}]*)\}").unwrap());
+    let field_re = FIELD_RE.get_or_init(|| Regex::new(r"^([A-Za-z_][A-Za-z0-9_]*)\s+([A-Za-z_][A-Za-z0-9_?\[\]]*)").unwrap());
+    let rel_re = REL_RE.get_or_init(|| Regex::new(r"@relation\([^)]*fields:\s*\[([^\]]+)\][^)]*references:\s*\[([^\]]+)\]").unwrap());
+
+    for caps in model_re.captures_iter(content) {
+        let name = caps[1].to_string();
+        let body = &caps[2];
+        let mut pk = "id".to_string();
+        let mut columns = Vec::new();
+        let mut fks = Vec::new();
+        for raw_line in body.lines() {
+            let line = raw_line.trim();
+            if line.is_empty() || line.starts_with("//") || line.starts_with("@@") {
+                continue;
+            }
+            let Some(fm) = field_re.captures(line) else { continue };
+            let field_name = &fm[1];
+            let field_type = &fm[2];
+            if line.contains("@id") {
+                pk = format!("{field_name} ({field_type})");
+            }
+            if let Some(rc) = rel_re.captures(line) {
+                let from_col = rc[1].split(',').next().unwrap_or("").trim();
+                let to_col = rc[2].split(',').next().unwrap_or("").trim();
+                let target_model = field_type.replace(['?', '[', ']'], "");
+                fks.push(format!("{from_col} -> {target_model}.{to_col}"));
+            } else if !field_type.chars().next().map(|c| c.is_ascii_uppercase()).unwrap_or(false) {
+                columns.push(field_name.to_string());
+            }
+        }
+        upsert_table(
+            map,
+            ExtractedTable {
+                name,
+                pk,
+                columns,
+                fks,
+                source_file: rel.to_string(),
+            },
+        );
+    }
+}
+
+fn parse_sql_schema(rel: &str, content: &str, map: &mut BTreeMap<String, ExtractedTable>) {
+    static CREATE_RE: OnceLock<Regex> = OnceLock::new();
+    static PK_RE: OnceLock<Regex> = OnceLock::new();
+    static FK_RE: OnceLock<Regex> = OnceLock::new();
+    static COL_RE: OnceLock<Regex> = OnceLock::new();
+    static REF_RE: OnceLock<Regex> = OnceLock::new();
+
+    let create_re = CREATE_RE.get_or_init(|| {
+        Regex::new(r#"(?is)CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?(?:["`\[\w]+\.)?["`\[]?([A-Za-z_][A-Za-z0-9_]*)["`\]]?\s*\((.*?)\)\s*;"#).unwrap()
+    });
+    let pk_re = PK_RE.get_or_init(|| Regex::new(r"(?i)^PRIMARY\s+KEY\s*\(([^)]+)\)").unwrap());
+    let fk_re = FK_RE.get_or_init(|| {
+        Regex::new(r#"(?i)FOREIGN\s+KEY\s*\(["`\[]?([A-Za-z0-9_]+)["`\]]?\)\s+REFERENCES\s+(?:["`\[\w]+\.)?["`\[]?([A-Za-z0-9_]+)["`\]]?\s*\(["`\[]?([A-Za-z0-9_]+)["`\]]?\)"#).unwrap()
+    });
+    let col_re = COL_RE.get_or_init(|| {
+        Regex::new(r#"^["`\[]?([A-Za-z_][A-Za-z0-9_]*)["`\]]?\s+([A-Za-z0-9_()]+)"#).unwrap()
+    });
+    let ref_re = REF_RE.get_or_init(|| {
+        Regex::new(r#"(?i)REFERENCES\s+(?:["`\[\w]+\.)?["`\[]?([A-Za-z0-9_]+)["`\]]?\s*\(["`\[]?([A-Za-z0-9_]+)["`\]]?\)"#).unwrap()
+    });
+
+    for caps in create_re.captures_iter(content) {
+        let name = caps[1].to_string();
+        let body = &caps[2];
+        let mut pk = "id".to_string();
+        let mut columns = Vec::new();
+        let mut fks = Vec::new();
+        for raw_line in body.lines() {
+            let line = raw_line.trim().trim_end_matches(',');
+            if line.is_empty() || line.starts_with("--") {
+                continue;
+            }
+            if let Some(p) = pk_re.captures(line) {
+                pk = p[1].replace(['"', '`', '[', ']'], "").trim().to_string();
+                continue;
+            }
+            if let Some(f) = fk_re.captures(line) {
+                fks.push(format!("{} -> {}.{}", &f[1], &f[2], &f[3]));
+                continue;
+            }
+            let upper = line.to_uppercase();
+            if upper.starts_with("CONSTRAINT ")
+                || upper.starts_with("UNIQUE ")
+                || upper.starts_with("CHECK ")
+                || upper.starts_with("INDEX ")
+                || upper.starts_with("KEY ")
+            {
+                continue;
+            }
+            if let Some(cm) = col_re.captures(line) {
+                let col_name = cm[1].to_string();
+                let col_type = cm[2].to_lowercase();
+                if upper.contains("PRIMARY KEY") {
+                    pk = format!("{col_name} ({col_type})");
+                } else {
+                    columns.push(col_name.clone());
+                }
+                if let Some(rf) = ref_re.captures(line) {
+                    fks.push(format!("{col_name} -> {}.{}", &rf[1], &rf[2]));
+                }
+            }
+        }
+        upsert_table(
+            map,
+            ExtractedTable {
+                name,
+                pk,
+                columns,
+                fks,
+                source_file: rel.to_string(),
+            },
+        );
+    }
+}
+
+fn parse_drizzle_schema(rel: &str, content: &str, map: &mut BTreeMap<String, ExtractedTable>) {
+    static TBL_RE: OnceLock<Regex> = OnceLock::new();
+    static COL_RE: OnceLock<Regex> = OnceLock::new();
+    static REF_RE: OnceLock<Regex> = OnceLock::new();
+    let tbl_re = TBL_RE.get_or_init(|| {
+        Regex::new(r#"(?s)(?:pgTable|mysqlTable|sqliteTable)\s*\(\s*['"]([A-Za-z_][A-Za-z0-9_]*)['"]\s*,\s*\{(.*?)\n\s*\}"#).unwrap()
+    });
+    let col_re = COL_RE.get_or_init(|| Regex::new(r"^([A-Za-z_][A-Za-z0-9_]*)\s*:").unwrap());
+    let ref_re = REF_RE.get_or_init(|| {
+        Regex::new(r"\.references\(\s*\(\)\s*=>\s*([A-Za-z_][A-Za-z0-9_]*)\.([A-Za-z_][A-Za-z0-9_]*)").unwrap()
+    });
+
+    for caps in tbl_re.captures_iter(content) {
+        let name = caps[1].to_string();
+        let mut pk = "id".to_string();
+        let mut columns = Vec::new();
+        let mut fks = Vec::new();
+        for raw_line in caps[2].lines() {
+            let line = raw_line.trim();
+            let Some(cm) = col_re.captures(line) else { continue };
+            let col = cm[1].to_string();
+            if line.contains(".primaryKey(") {
+                pk = col.clone();
+            } else {
+                columns.push(col.clone());
+            }
+            if let Some(rf) = ref_re.captures(line) {
+                fks.push(format!("{col} -> {}.{}", &rf[1], &rf[2]));
+            }
+        }
+        upsert_table(
+            map,
+            ExtractedTable {
+                name,
+                pk,
+                columns,
+                fks,
+                source_file: rel.to_string(),
+            },
+        );
+    }
+}
+
+fn parse_python_models(rel: &str, content: &str, map: &mut BTreeMap<String, ExtractedTable>) {
+    static CLS_RE: OnceLock<Regex> = OnceLock::new();
+    static TN_RE: OnceLock<Regex> = OnceLock::new();
+    static FLD_RE: OnceLock<Regex> = OnceLock::new();
+    static SQ_FK: OnceLock<Regex> = OnceLock::new();
+    static DJ_FK: OnceLock<Regex> = OnceLock::new();
+
+    let cls_re = CLS_RE.get_or_init(|| Regex::new(r"^class\s+([A-Za-z_][A-Za-z0-9_]*)\s*\(([^)]+)\)\s*:").unwrap());
+    let tn_re = TN_RE.get_or_init(|| Regex::new(r#"__tablename__\s*=\s*['"]([A-Za-z0-9_]+)['"]"#).unwrap());
+    let fld_re = FLD_RE.get_or_init(|| Regex::new(r"^([A-Za-z_][A-Za-z0-9_]*)\s*(?::[^=]+)?=\s*(.+)$").unwrap());
+    let sq_fk = SQ_FK.get_or_init(|| Regex::new(r#"ForeignKey\(\s*['"]([A-Za-z0-9_]+)\.([A-Za-z0-9_]+)['"]"#).unwrap());
+    let dj_fk = DJ_FK.get_or_init(|| Regex::new(r#"models\.ForeignKey\(\s*['"]?([A-Za-z0-9_]+)['"]?"#).unwrap());
+
+    let lines: Vec<&str> = content.lines().collect();
+    let mut i = 0;
+    while i < lines.len() {
+        if let Some(cm) = cls_re.captures(lines[i]) {
+            let cls_name = &cm[1];
+            let parents = cm[2].to_lowercase();
+            if parents.contains("model") || parents.contains("base") || parents.contains("declarativebase") {
+                let mut block = Vec::new();
+                i += 1;
+                while i < lines.len() && (lines[i].trim().is_empty() || lines[i].starts_with(' ') || lines[i].starts_with('\t')) {
+                    block.push(lines[i]);
+                    i += 1;
+                }
+                let blk_text = block.join("\n");
+                let name = tn_re
+                    .captures(&blk_text)
+                    .map(|c| c[1].to_string())
+                    .unwrap_or_else(|| cls_name.to_lowercase());
+                let mut pk = "id".to_string();
+                let mut columns = Vec::new();
+                let mut fks = Vec::new();
+                for raw in block {
+                    let l = raw.trim();
+                    let Some(fm) = fld_re.captures(l) else { continue };
+                    if fm[1].starts_with('_') {
+                        continue;
+                    }
+                    let col = fm[1].to_string();
+                    let rhs = &fm[2];
+                    if rhs.contains("primary_key=True") || rhs.contains("primary_key = True") {
+                        pk = col.clone();
+                    } else if rhs.contains("Column") || rhs.contains("mapped_column") || rhs.contains("Field") || rhs.contains("models.") {
+                        columns.push(col.clone());
+                    }
+                    if let Some(sf) = sq_fk.captures(rhs) {
+                        fks.push(format!("{col} -> {}.{}", &sf[1], &sf[2]));
+                    } else if let Some(df) = dj_fk.captures(rhs) {
+                        fks.push(format!("{col} -> {}.id", df[1].to_lowercase()));
+                    }
+                }
+                upsert_table(
+                    map,
+                    ExtractedTable {
+                        name,
+                        pk,
+                        columns,
+                        fks,
+                        source_file: rel.to_string(),
+                    },
+                );
+                continue;
+            }
+        }
+        i += 1;
+    }
+}
+
+fn has_real_db_declaration(rel: &str, content: &str) -> bool {
+    let lower = rel.to_lowercase();
+    if lower.ends_with(".prisma") || lower.ends_with("schema.rb") || lower.ends_with(".sql") {
+        return true;
+    }
+    static DB_RE: OnceLock<Regex> = OnceLock::new();
+    let re = DB_RE.get_or_init(|| {
+        Regex::new(r"(?i)\b(?:CREATE\s+TABLE|pgTable|mysqlTable|sqliteTable|@Entity|models\.Model|DeclarativeBase|declarative_base|mongoose\.Schema|new\s+Schema\s*\(|defineTable\s*\()").unwrap()
+    });
+    re.is_match(content)
+}
+
+fn infer_schema_engine(files: &[String], sample: &str) -> String {
+    let joined = format!("{} {}", files.join(" "), &sample[..sample.len().min(4000)]).to_lowercase();
+    if joined.contains("postgresql") || joined.contains("postgres") || joined.contains("pgtable") || joined.contains("timestamptz") {
+        return "postgresql".to_string();
+    }
+    if joined.contains("mysql") || joined.contains("mariadb") || joined.contains("auto_increment") {
+        return "mysql".to_string();
+    }
+    if joined.contains("sqlite") {
+        return "sqlite".to_string();
+    }
+    if joined.contains("mongodb") || joined.contains("mongoose") {
+        return "mongodb".to_string();
+    }
+    "sql".to_string()
+}
+
+fn extract_schemas(repo_root: &Path, schema_files: &[String]) -> Vec<ExtractedSchema> {
+    if schema_files.is_empty() {
+        return vec![];
+    }
+    let mut buckets: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    for rel in schema_files {
+        let parts: Vec<&str> = rel.split('/').collect();
+        let key = if parts.len() >= 2 && matches!(parts[0], "apps" | "packages" | "services") {
+            format!("{}-db", parts[1])
+        } else if parts.len() >= 2
+            && !matches!(
+                parts[0].to_lowercase().as_str(),
+                "prisma" | "db" | "migrations" | "drizzle" | "sql" | "alembic"
+            )
+        {
+            format!("{}-db", parts[0])
+        } else {
+            "main-db".to_string()
+        };
+        buckets.entry(key).or_default().push(rel.clone());
+    }
+
+    let mut ranked: Vec<(String, Vec<String>)> = buckets.into_iter().collect();
+    ranked.sort_by_key(|a| std::cmp::Reverse(a.1.len()));
+    if ranked.len() > 3 {
+        let extras: Vec<String> = ranked.drain(3..).flat_map(|(_, v)| v).collect();
+        ranked[0].1.extend(extras);
+    }
+
+    let mut out = Vec::new();
+    for (bucket_key, files) in ranked {
+        let mut table_map: BTreeMap<String, ExtractedTable> = BTreeMap::new();
+        let mut verified_files = Vec::new();
+        let mut sample_text = String::new();
+        for rel in files {
+            let content = read_safe_snippet(repo_root, &rel, 120_000);
+            if content.is_empty() {
+                continue;
+            }
+            let lower = rel.to_lowercase();
+            let before = table_map.len();
+            if lower.ends_with(".prisma") {
+                parse_prisma_schema(&rel, &content, &mut table_map);
+            } else if lower.ends_with(".sql") {
+                parse_sql_schema(&rel, &content, &mut table_map);
+            } else if lower.ends_with(".ts") || lower.ends_with(".js") {
+                parse_drizzle_schema(&rel, &content, &mut table_map);
+            } else if lower.ends_with(".py") {
+                parse_python_models(&rel, &content, &mut table_map);
+            }
+            if table_map.len() > before || has_real_db_declaration(&rel, &content) {
+                verified_files.push(rel);
+                sample_text.push('\n');
+                sample_text.push_str(&content[..content.len().min(1500)]);
+            }
+        }
+        let tables: Vec<ExtractedTable> = table_map.into_values().collect();
+        if tables.is_empty() && verified_files.is_empty() {
+            continue;
+        }
+        let engine = infer_schema_engine(&verified_files, &sample_text);
+        let slug = sanitize_slug(&format!("schema-{bucket_key}"));
+        let label = if bucket_key == "main-db" {
+            "Main Database".to_string()
+        } else {
+            bucket_key.replace('-', " ")
+        };
+        let fk_count = tables.iter().map(|t| t.fks.len()).sum();
+        out.push(ExtractedSchema {
+            slug,
+            title: format!("Schema: {label} ({engine})"),
+            engine,
+            source_files: verified_files.into_iter().take(15).collect(),
+            table_count: tables.len(),
+            fk_count,
+            tables,
+        });
+    }
+    out
+}
+
+fn extract_pipelines(repo_root: &Path, pipeline_files: &[String]) -> Vec<ExtractedPipeline> {
+    static JOB_RE: OnceLock<Regex> = OnceLock::new();
+    let job_re = JOB_RE.get_or_init(|| Regex::new(r"^  ([A-Za-z0-9_-]+):\s*$").unwrap());
+
+    let mut out = Vec::new();
+    for rel in pipeline_files.iter().take(8) {
+        let content = read_safe_snippet(repo_root, rel, 60_000);
+        if content.is_empty() {
+            continue;
+        }
+        let lower = rel.to_lowercase();
+        let base = Path::new(rel)
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .unwrap_or("ci");
+        let mut provider = "ci".to_string();
+        let mut trigger = "push".to_string();
+        let mut stages: Vec<ExtractedStage> = Vec::new();
+
+        if lower.starts_with(".github/workflows/") {
+            provider = "github-actions".to_string();
+            let mut trigs = Vec::new();
+            if content.contains("push:") {
+                trigs.push("push");
+            }
+            if content.contains("pull_request:") {
+                trigs.push("pull_request");
+            }
+            if content.contains("schedule:") {
+                trigs.push("schedule");
+            }
+            if content.contains("workflow_dispatch:") {
+                trigs.push("manual");
+            }
+            if !trigs.is_empty() {
+                trigger = trigs.join(", ");
+            }
+
+            if let Some(pos) = content.find("\njobs:").or_else(|| content.starts_with("jobs:").then_some(0)) {
+                let mut current: Option<(String, String, Vec<String>, String)> = None;
+                for line in content[pos..].lines().skip(1) {
+                    if !line.starts_with(' ') && !line.trim().is_empty() && !line.trim().starts_with('#') {
+                        break;
+                    }
+                    if let Some(jc) = job_re.captures(line) {
+                        if let Some((n, cond, runs, tgt)) = current.take() {
+                            stages.push(ExtractedStage {
+                                name: n,
+                                condition: cond,
+                                runs: if runs.is_empty() { "configured steps".to_string() } else { runs.join(" && ") },
+                                target: tgt,
+                            });
+                        }
+                        current = Some((jc[1].to_string(), trigger.clone(), vec![], "runner".to_string()));
+                        continue;
+                    }
+                    if let Some((_, ref mut cond, ref mut runs, ref mut tgt)) = current {
+                        let tr = line.trim();
+                        if let Some(r) = tr.strip_prefix("runs-on:") {
+                            *tgt = r.trim().trim_matches(|c| c == '\'' || c == '"').to_string();
+                        } else if let Some(n) = tr.strip_prefix("needs:") {
+                            *cond = format!("after {}", n.trim());
+                        } else if let Some(cmd) = tr.strip_prefix("- run:").or_else(|| tr.strip_prefix("run:")) {
+                            let c = cmd.trim();
+                            if !c.is_empty() && c != "|" && c != ">" && runs.len() < 3 {
+                                runs.push(c.chars().take(60).collect());
+                            }
+                        }
+                    }
+                }
+                if let Some((n, cond, runs, tgt)) = current.take() {
+                    stages.push(ExtractedStage {
+                        name: n,
+                        condition: cond,
+                        runs: if runs.is_empty() { "configured steps".to_string() } else { runs.join(" && ") },
+                        target: tgt,
+                    });
+                }
+            }
+        } else if lower.ends_with(".gitlab-ci.yml") {
+            provider = "gitlab-ci".to_string();
+        } else if lower.ends_with("jenkinsfile") {
+            provider = "jenkins".to_string();
+        } else if lower.contains("cloudbuild") {
+            provider = "cloud-build".to_string();
+        }
+
+        out.push(ExtractedPipeline {
+            slug: sanitize_slug(&format!("pipeline-{base}")),
+            title: format!("Pipeline: {base} ({provider})"),
+            provider,
+            trigger,
+            source_files: vec![rel.clone()],
+            stages,
+        });
+    }
+    out
+}
+
+fn extract_infra(repo_root: &Path, infra_files: &[String]) -> Vec<ExtractedInfra> {
+    if infra_files.is_empty() {
+        return vec![];
+    }
+    static PORT_RE: OnceLock<Regex> = OnceLock::new();
+    static REGION_RE: OnceLock<Regex> = OnceLock::new();
+    static ENV_RE: OnceLock<Regex> = OnceLock::new();
+    static SVC_RE: OnceLock<Regex> = OnceLock::new();
+
+    let port_re = PORT_RE.get_or_init(|| Regex::new(r"(?i)(?:EXPOSE|listen|containerPort:|port:)\s+(\d{2,5})").unwrap());
+    let region_re = REGION_RE.get_or_init(|| {
+        Regex::new(r"\b((?:us|eu|ap|sa|ca|me|af)-(?:north|south|east|west|central|northeast|southeast|northwest|southwest)-[1-4]|asia-northeast[1-3]|us-central1|europe-west[1-4])\b").unwrap()
+    });
+    let env_re = ENV_RE.get_or_init(|| {
+        Regex::new(r"\$\{?([A-Z][A-Z0-9_]{2,})\}?|\bENV\s+([A-Z][A-Z0-9_]{2,})|-\s+name:\s*([A-Z][A-Z0-9_]{2,})").unwrap()
+    });
+    let svc_re = SVC_RE.get_or_init(|| Regex::new(r"^  ([A-Za-z0-9_-]+):\s*$").unwrap());
+
+    let mut providers = BTreeSet::new();
+    let mut services = BTreeSet::new();
+    let mut ports = BTreeSet::new();
+    let mut regions = BTreeSet::new();
+    let mut envs = BTreeSet::new();
+
+    for rel in infra_files.iter().take(20) {
+        let content = read_safe_snippet(repo_root, rel, 60_000);
+        if content.is_empty() {
+            continue;
+        }
+        let lower = rel.to_lowercase();
+        let base = Path::new(&lower).file_name().and_then(|s| s.to_str()).unwrap_or("");
+        if base.starts_with("dockerfile") { providers.insert("docker"); }
+        if base.contains("compose") { providers.insert("docker-compose"); }
+        if base.contains("nginx") { providers.insert("nginx"); }
+        if base == "caddyfile" { providers.insert("caddy"); }
+        if base.ends_with(".tf") { providers.insert("terraform"); }
+        if lower.contains("k8s") || lower.contains("kubernetes") || lower.contains("helm") { providers.insert("kubernetes"); }
+        if base == "fly.toml" { providers.insert("fly.io"); }
+        if base == "vercel.json" { providers.insert("vercel"); }
+        if base == "railway.json" { providers.insert("railway"); }
+
+        if base.contains("compose") {
+            if let Some(pos) = content.find("services:") {
+                for line in content[pos + 9..].lines().skip(1) {
+                    if !line.starts_with(' ') && !line.trim().is_empty() {
+                        break;
+                    }
+                    if let Some(sc) = svc_re.captures(line) {
+                        services.insert(sc[1].to_string());
+                    }
+                }
+            }
+        }
+        for c in port_re.captures_iter(&content) {
+            ports.insert(c[1].to_string());
+        }
+        for c in region_re.captures_iter(&content) {
+            regions.insert(c[1].to_string());
+        }
+        for c in env_re.captures_iter(&content) {
+            if let Some(m) = c.get(1).or_else(|| c.get(2)).or_else(|| c.get(3)) {
+                let name = m.as_str();
+                if !matches!(name, "PATH" | "HOME" | "USER" | "PWD" | "NODE_ENV") {
+                    envs.insert(name.to_string());
+                }
+            }
+        }
+    }
+
+    let prov_vec: Vec<&str> = providers.into_iter().collect();
+    let title_prov = if prov_vec.is_empty() {
+        "config".to_string()
+    } else {
+        prov_vec.iter().take(3).copied().collect::<Vec<_>>().join(" / ")
+    };
+
+    vec![ExtractedInfra {
+        slug: "infra-runtime-topology".to_string(),
+        title: format!("Infra: Runtime & Edge ({title_prov})"),
+        provider: if prov_vec.is_empty() { "infra".to_string() } else { prov_vec.join(" / ") },
+        region: regions.into_iter().collect::<Vec<_>>().join(", "),
+        services: services.into_iter().take(20).collect(),
+        ports: ports.into_iter().take(12).collect(),
+        env_var_names: envs.into_iter().take(25).collect(),
+        source_files: infra_files.iter().take(15).cloned().collect(),
+    }]
+}
+
+pub fn scan_repo(repo_path: &Path, hotspot_window: usize, deep: bool, max_modules: usize) -> ScanReport {
+    let resolved = crate::config::resolve_path(repo_path);
+    let repo_root = get_repo_root(&resolved).unwrap_or(resolved);
+    let files = list_repo_files_fast(&repo_root).unwrap_or_else(|| walk_repo_files(&repo_root, 50_000));
+
+    let mut stacks = BTreeSet::new();
+    let mut manifests = Vec::new();
+    let mut entrypoints = Vec::new();
+    let mut infra_files = Vec::new();
+    let mut schema_files = Vec::new();
+    let mut pipeline_files = Vec::new();
+    let mut top_dir_counts: BTreeMap<String, usize> = BTreeMap::new();
+
+    for rel in &files {
+        let base = Path::new(rel)
+            .file_name()
+            .and_then(|s| s.to_str())
+            .unwrap_or("")
+            .to_lowercase();
+        let top_dir = rel.split('/').next().filter(|_| rel.contains('/')).unwrap_or(".");
+        *top_dir_counts.entry(top_dir.to_string()).or_insert(0) += 1;
+
+        if let Some(st) = stack_for_manifest(&base) {
+            stacks.insert(st.to_string());
+            if manifests.len() < 20 {
+                manifests.push(rel.clone());
+            }
+        }
+        if is_entrypoint(rel) && entrypoints.len() < 25 {
+            entrypoints.push(rel.clone());
+        }
+        if is_infra_file(rel) && infra_files.len() < 30 {
+            infra_files.push(rel.clone());
+        }
+        if is_schema_file(rel) && schema_files.len() < 40 {
+            schema_files.push(rel.clone());
+        }
+        if is_pipeline_file(rel) && pipeline_files.len() < 20 {
+            pipeline_files.push(rel.clone());
+        }
+    }
+
+    let mut top_dirs: Vec<DirCount> = top_dir_counts
+        .into_iter()
+        .map(|(dir, file_count)| DirCount { dir, file_count })
+        .collect();
+    top_dirs.sort_by(|a, b| b.file_count.cmp(&a.file_count).then_with(|| a.dir.cmp(&b.dir)));
+    top_dirs.truncate(12);
+
+    let hotspots = get_file_hotspots(&repo_root, hotspot_window, 10);
+    let repo_profile = detect_repo_profile(&repo_root, Some(&files));
+
+    let mut report = ScanReport {
+        repo_root: repo_root.to_string_lossy().to_string(),
+        head_commit: get_head_short_sha(&repo_root),
+        repo_profile: repo_profile.clone(),
+        total_files: files.len(),
+        stacks: stacks.into_iter().collect(),
+        manifests,
+        top_directories: top_dirs,
+        entrypoints,
+        infra_files: infra_files.clone(),
+        schema_files: schema_files.clone(),
+        pipeline_files: pipeline_files.clone(),
+        hotspots,
+        deep: None,
+        ast_files_parsed: None,
+        module_clusters: None,
+        routes: None,
+        extracted_schemas: None,
+        extracted_pipelines: None,
+        extracted_infra: None,
+    };
+
+    if deep {
+        let (clusters, routes, ast_count) =
+            extract_clusters_and_routes(&repo_root, &files, max_modules, &repo_profile);
+        let schemas = extract_schemas(&repo_root, &schema_files);
+        let pipelines = extract_pipelines(&repo_root, &pipeline_files);
+        let infra = extract_infra(&repo_root, &infra_files);
+        report.deep = Some(true);
+        report.ast_files_parsed = Some(ast_count);
+        report.module_clusters = Some(clusters);
+        report.routes = Some(routes);
+        report.extracted_schemas = Some(schemas);
+        report.extracted_pipelines = Some(pipelines);
+        report.extracted_infra = Some(infra);
+    }
+
+    report
+}

@@ -2,33 +2,49 @@
 
 [English](./README.md) | 한국어
 
-어떤 코드베이스든 팀 레포를 건드리지 않고 로컬 Markdown과 단일 오프라인 `atlas.html` 지도로 정리합니다.
+어떤 코드베이스든 팀 레포를 건드리지 않고 로컬 Markdown과 단일 오프라인 `atlas.html` 지도로 정리합니다 — 네이티브 `tree-sitter` AST를 품은 단일 Rust 바이너리.
 
 ## 왜 만들었나요
 
 AI 코딩 에이전트 덕분에 기능은 빠르게 만들 수 있게 됐지만, PR이 머지되고 일주일만 지나도 정작 내 코드가 남의 코드처럼 느껴집니다. 채팅창에서 들은 설명은 세션이 끝나면 묻히고, 팀 레포에 문서를 커밋하자니 금방 낡아서 부담이 됩니다.
 
-`vibe-debt`는 코드의 실행 흐름, 모듈 경계, 연결 관계를 `~/.vibedebt/atlas/`에 일반 마크다운으로 모아두고 브라우저에서 바로 볼 수 있는 읽기 전용 지도로 띄워줍니다. 외부 npm 패키지도 없고, 팀 레포에는 파일 하나 추가되지 않습니다.
+`vibe-debt`는 `rayon` 병렬 스캔과 네이티브 `tree-sitter` AST(TS/TSX, JS/JSX, Python, Go, Rust, Java)로 수십 ms 만에 모듈 경계, 심볼(`file:line`), 연결 계약을 뽑아 `~/.vibedebt/atlas/`에 일반 마크다운으로 정리하고 브라우저 2-Pane 읽기 전용 뷰어로 띄워줍니다. Node나 Python 런타임도 필요 없고, 팀 레포에는 파일 하나 추가되지 않습니다.
 
 ![vibe-debt 뷰어 화면](docs/preview.png)
 
 ## 빠른 시작
 
-Node.js 22+만 있으면 됩니다 (`npm install` 불필요).
+### 1줄 설치 (런타임 불필요)
 
 ```bash
-git clone https://github.com/SeungJin051/vibe-debt.git ~/.vibedebt/plugin
-node ~/.vibedebt/plugin/bin/vibedebt.mjs setup
-
-cd /path/to/your-repo
-node ~/.vibedebt/plugin/bin/vibedebt.mjs bootstrap   # 1~2초 만에 정적 스켈레톤 생성
-node ~/.vibedebt/plugin/bin/vibedebt.mjs             # 브라우저에서 라이브 뷰어 열기
+curl -fsSL https://raw.githubusercontent.com/SeungJin051/vibe-debt/main/install.sh | sh
 ```
 
-설치 없이 오프라인 데모부터 열어보려면:
+또는 `npx`로 설치 없이 바로 실행:
 
 ```bash
-npm run demo
+npx vibe-debt setup
+```
+
+또는 Cargo로 소스 빌드:
+
+```bash
+cargo install --git https://github.com/SeungJin051/vibe-debt.git
+vibe-debt setup
+```
+
+### 아무 레포나 지도 만들기
+
+```bash
+cd /path/to/your-repo
+vibe-debt bootstrap   # tree-sitter AST 기반 스켈레톤을 수십 ms 만에 생성
+vibe-debt             # 브라우저에서 라이브 2-Pane 뷰어 열기 (SSE 자동 새로고침)
+```
+
+내장 오프라인 데모 다시 빌드하기:
+
+```bash
+cargo run --release -- build --atlas ./examples/mcp-gateway-demo --repo-slug demo-mcp-gateway --skip-stale
 ```
 
 ## 문서

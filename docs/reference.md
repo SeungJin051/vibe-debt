@@ -110,8 +110,10 @@ All notes use standard YAML frontmatter and `[[Wikilinks]]`, so you can version 
 ## Development
 
 ```bash
-npm test      # runs unit & integration tests with Node's built-in test runner
-npm run demo  # rebuilds examples/mcp-gateway-demo/repos/demo-mcp-gateway/atlas.html
+cargo clippy --all-targets -- -D warnings
+cargo test
+cargo run --release -- build --atlas ./examples/mcp-gateway-demo --repo-slug demo-mcp-gateway --skip-stale
 ```
 
-Keep PRs zero-dependency (no external npm packages, no external CDNs in `atlas.html`), zero-footprint on target repos, and provider-agnostic.
+Keep PRs zero-CDN in `atlas.html`, zero-footprint on target repos, and provider-agnostic. Edit viewer assets in `assets/viewer/{style.css,app.js}` (embedded via `include_str!` in `src/html.rs`).
+
