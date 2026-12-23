@@ -158,7 +158,7 @@ pub fn get_working_tree_changed_files(cwd: &Path, ignore_whitespace: bool) -> Ve
 
     let mut files = HashSet::new();
     for line in out.lines() {
-        if line.len() < 4 {
+        if line.len() < 4 || !line.is_char_boundary(2) || !line.is_char_boundary(3) {
             continue;
         }
         let status = &line[..2];

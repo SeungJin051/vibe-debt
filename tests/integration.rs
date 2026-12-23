@@ -638,4 +638,69 @@ fn test_polyglot_large_repo_parallel_ast_speed() {
     );
 }
 
+#[test]
+fn test_korean_multibyte_titles_and_schemas_no_panic() {
+    use vibe_debt::shared::{floor_utf8_slice, normalize_key};
+
+    // Exact regression: Korean char (3 bytes) + ASCII ')' (1 byte) previously panicked at len-3
+    assert_eq!(normalize_key("실행 흐름 (결과 추적)"), "실행 흐름 (결과 추적)");
+    assert_eq!(normalize_key("게이트웨이 배포 (발행·롤백·동기화)"), "게이트웨이 배포 (발행·롤백·동기화)");
+    assert_eq!(normalize_key("한글노트.MD"), "한글노트");
+    assert_eq!(normalize_key("한"), "한");
+    assert_eq!(floor_utf8_slice("가나다라", 4), "가");
+    assert_eq!(floor_utf8_slice("가나다라", 6), "가나");
+
+    let tmp = TempDir::new().unwrap();
+    let repo = tmp.path().join("ko-repo");
+    let atlas = tmp.path().join("ko-atlas");
+    fs::create_dir_all(repo.join("src")).unwrap();
+    fs::create_dir_all(repo.join("db")).unwrap();
+    fs::write(repo.join("src/deploy.ts"), "export function deployGateway() { return true; }\n").unwrap();
+
+    // Schema with >4500 bytes of Korean comments to exercise floor_utf8_slice at 1500 and 4000 byte boundaries
+    let mut big_sql = String::new();
+    for i in 0..200 {
+        big_sql.push_str(&format!("-- 한글 주석 테스트 라인 {i} 게이트웨이 배포 결과 추적\n"));
+    }
+    big_sql.push_str("CREATE TABLE deployments (id SERIAL PRIMARY KEY, status TEXT NOT NULL);\n");
+    fs::write(repo.join("db/schema.sql"), big_sql).unwrap();
+
+    let scan = scan_repo(&repo, 10, true, 16);
+    assert_eq!(scan.extracted_schemas.unwrap()[0].table_count, 1);
+
+    let overrides = ContextOverrides {
+        atlas_dir: Some(atlas.to_string_lossy().to_string()),
+        repo_slug: Some("ko-repo".to_string()),
+        language: Some("ko".to_string()),
+        ..Default::default()
+    };
+
+    let notes = vec![
+        make_note(
+            "architecture",
+            "00-Architecture",
+            "아키텍처 개요 (전체 결과 추적)",
+            &["src/deploy.ts"],
+            "## 시스템 개요\n[[gateway-deploy]] 모듈을 통해 게이트웨이 배포 결과를 추적합니다.",
+        ),
+        make_note(
+            "module",
+            "gateway-deploy",
+            "모듈: 게이트웨이 배포 (발행, 롤백, 결과 추적)",
+            &["src/deploy.ts"],
+            "## 동작 원리\n배포 상태를 `src/deploy.ts:1`에서 처리합니다.",
+        ),
+    ];
+
+    let batch = sync_note_batch(&repo, &overrides, &notes, &SyncOptions::default()).unwrap();
+    assert_eq!(batch.counts.created, 2);
+
+    let built = build_atlas_html(&repo, &overrides, None, None, true, "").unwrap();
+    assert_eq!(built.stats.total, 2);
+
+    let chk = check_atlas(&repo, &overrides, None, true, 24);
+    assert!(chk.ok, "unexpected check issues: {:?} {:?}", chk.errors, chk.warnings);
+}
+
+
 

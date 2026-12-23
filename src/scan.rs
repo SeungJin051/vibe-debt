@@ -980,7 +980,12 @@ fn has_real_db_declaration(rel: &str, content: &str) -> bool {
 }
 
 fn infer_schema_engine(files: &[String], sample: &str) -> String {
-    let joined = format!("{} {}", files.join(" "), &sample[..sample.len().min(4000)]).to_lowercase();
+    let joined = format!(
+        "{} {}",
+        files.join(" "),
+        crate::shared::floor_utf8_slice(sample, 4000)
+    )
+    .to_lowercase();
     if joined.contains("postgresql") || joined.contains("postgres") || joined.contains("pgtable") || joined.contains("timestamptz") {
         return "postgresql".to_string();
     }
@@ -1049,7 +1054,7 @@ fn extract_schemas(repo_root: &Path, schema_files: &[String]) -> Vec<ExtractedSc
             if table_map.len() > before || has_real_db_declaration(&rel, &content) {
                 verified_files.push(rel);
                 sample_text.push('\n');
-                sample_text.push_str(&content[..content.len().min(1500)]);
+                sample_text.push_str(crate::shared::floor_utf8_slice(&content, 1500));
             }
         }
         let tables: Vec<ExtractedTable> = table_map.into_values().collect();

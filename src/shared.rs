@@ -40,13 +40,21 @@ pub fn type_subdir(note_type: &str) -> Option<&'static str> {
 }
 
 pub fn normalize_key(value: &str) -> String {
-    let trimmed = value.trim();
-    let without_md = if trimmed.len() >= 3 && trimmed[trimmed.len() - 3..].eq_ignore_ascii_case(".md") {
-        &trimmed[..trimmed.len() - 3]
-    } else {
-        trimmed
-    };
-    without_md.trim().to_lowercase()
+    let lower = value.trim().to_lowercase();
+    lower
+        .strip_suffix(".md")
+        .unwrap_or(&lower)
+        .trim()
+        .to_string()
+}
+
+/// Safely slice a UTF-8 string to at most `max_bytes` without ever splitting a multibyte character.
+pub fn floor_utf8_slice(s: &str, max_bytes: usize) -> &str {
+    let mut end = s.len().min(max_bytes);
+    while end > 0 && !s.is_char_boundary(end) {
+        end -= 1;
+    }
+    &s[..end]
 }
 
 pub fn split_csv(value: &str) -> Vec<String> {
