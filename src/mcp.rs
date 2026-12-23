@@ -166,13 +166,18 @@ impl McpDispatcher {
                     .get("maxModules")
                     .and_then(|v| v.as_u64())
                     .map(|n| n as usize)
-                    .unwrap_or(16);
+                    .unwrap_or(0);
                 let report = scan_repo(&target_repo, 40, deep, max_modules);
                 serde_json::to_value(report).map_err(|e| e.to_string())
             }
             "vibedebt_check" => {
                 let strict = args.get("strict").and_then(|v| v.as_bool()).unwrap_or(false);
-                let report = check_atlas(&target_repo, &self.overrides, None, strict, 24);
+                let max_notes = args
+                    .get("maxNotes")
+                    .and_then(|v| v.as_u64())
+                    .map(|n| n as usize)
+                    .unwrap_or(0);
+                let report = check_atlas(&target_repo, &self.overrides, None, strict, max_notes);
                 serde_json::to_value(report).map_err(|e| e.to_string())
             }
             "vibedebt_sync_batch" => {

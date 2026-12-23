@@ -262,6 +262,11 @@ pub fn check_atlas(
 
     let module_notes: Vec<&ParsedMeta> = parsed_notes.iter().filter(|n| n.note_type == "module").collect();
     for m in &module_notes {
+        // Skeleton modules created by `bootstrap` are expected to be enriched on demand;
+        // only flag AI-enriched modules that have zero links to the rest of the Atlas.
+        if m.generated_by == "bootstrap" {
+            continue;
+        }
         let inc = incoming.get(&m.slug_key).copied().unwrap_or(0)
             + incoming.get(&m.rel_key).copied().unwrap_or(0);
         if inc == 0 && m.links.is_empty() {
@@ -275,24 +280,13 @@ pub fn check_atlas(
         }
     }
 
-    if module_notes.len() > 30 {
-        warnings.push(CheckIssue {
-            code: "module_density_high".to_string(),
-            note: "modules/".to_string(),
-            target: None,
-            line: None,
-            message: format!("Anti-spaghetti warning: {} module notes exceed recommended cap (<= 30). Group related files into logical modules.", module_notes.len()),
-        });
-    }
-
-    let cap = if max_notes > 0 { max_notes } else { 24 };
-    if parsed_notes.len() > cap {
+    if max_notes > 0 && parsed_notes.len() > max_notes {
         warnings.push(CheckIssue {
             code: "too_many_notes".to_string(),
             note: ctx.repo_slug.clone(),
             target: None,
             line: None,
-            message: format!("Atlas has {} notes (recommended cap <= {cap}). Enrich existing notes in place instead of spawning more sub-flows.", parsed_notes.len()),
+            message: format!("Atlas has {} notes (configured --max-notes <= {max_notes}). Enrich existing notes in place instead of spawning more sub-flows.", parsed_notes.len()),
         });
     }
 

@@ -10,7 +10,7 @@ If the user just cloned/opened this repository and asks how to get started, how 
 2. **Offer 1-step setup**: offer to install or run `vibe-debt setup` right away to install the 4 embedded skills (`vibedebt-map`, `vibedebt-sync`, `vibedebt-infra`, `vibedebt-recall`) into their local AI agents (Claude Code, Cursor, Codex, Antigravity).
 3. **Give them the 2-Pass workflow** so they start cleanly without note sprawl or drift:
    - Terminal (<1s, 0 tokens): `vibe-debt bootstrap && vibe-debt` inside their target repo
-   - Agent Pass 1 (once, <= 20 notes): copy-paste **Prompt 1** from the Quickstart Playbook
+   - Agent Pass 1 (once, core architecture + flows + key modules): copy-paste **Prompt 1** from the Quickstart Playbook
    - Agent Pass 2 (only when needed): copy-paste **Prompt 2** to deepen one feature by merging into existing notes
    - Agent Pass 3 (after code changes): copy-paste **Prompt 3** (`vibe-debt status` + partial merge)
 4. Remind them **never to store Atlas files inside a team repository** — all notes stay in `~/.vibedebt/atlas/`.

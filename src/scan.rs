@@ -1287,14 +1287,14 @@ fn extract_clusters_and_routes(
         groups.entry(key).or_default().push(rel.clone());
     }
 
-    // Sort clusters by file count descending and cap at max_modules
+    // Sort clusters by file count descending; only fold into `misc` when an explicit cap > 0 is requested
     let mut ranked: Vec<(String, Vec<String>)> = groups.into_iter().collect();
     ranked.sort_by(|a, b| b.1.len().cmp(&a.1.len()).then_with(|| a.0.cmp(&b.0)));
 
-    let cap = max_modules.clamp(4, 24);
-    if ranked.len() > cap {
+    if max_modules > 0 && ranked.len() > max_modules {
+        let keep = max_modules.max(2);
         let mut overflow = Vec::new();
-        for (_, extra) in ranked.drain(cap - 1..) {
+        for (_, extra) in ranked.drain(keep - 1..) {
             overflow.extend(extra);
         }
         ranked.push(("misc".to_string(), overflow));

@@ -38,12 +38,12 @@ Keep this terminal running while your AI agent fills in the notes.
 Paste this into Claude Code, Cursor, Codex, or Antigravity:
 
 ```text
-Map this repository into my vibedebt Atlas using vibedebt-map.
-- First check `vibedebt scan --deep` and align the ontology to `repoProfile` (do not force BE/DB layers on a frontend repo).
-- Keep the total Atlas concise (<= 20 notes): 1 architecture overview, 3-5 core execution flows, and the main logical modules.
+Map this repository into my vibe-debt Atlas using vibedebt-map.
+- First check `vibe-debt scan --deep` and align the ontology to `repoProfile` (do not force BE/DB layers on a frontend repo).
+- Group notes by real logical modules and core end-to-end flows (never 1-note-per-file), scaling naturally to the repository size.
 - In every note, include full untruncated `## How It Works`, `## Key Concepts & CS Foundations`, `## Connection Contracts`, and `## Hidden Assumptions & Failure Modes`.
-- Never estimate or hand-count line numbers: verify every `file:line` anchor using `rg -n` or `vibedebt scan --deep`.
-- Batch writes with `vibedebt sync-batch`, then run `vibedebt check` until there are 0 errors.
+- Never estimate or hand-count line numbers: verify every `file:line` anchor using `rg -n` or `vibe-debt scan --deep`.
+- Batch writes with `vibe-debt sync-batch`, then run `vibe-debt check` until there are 0 errors.
 ```
 
 ### Prompt 2 — Deepen One Feature (Pass 2, only when needed)
@@ -51,11 +51,11 @@ Map this repository into my vibedebt Atlas using vibedebt-map.
 When you actually want to dig into one specific feature or module, paste this instead of asking for "more features":
 
 ```text
-Deepen only `[feature or module name]` in my vibedebt Atlas.
-- Do NOT create extra sub-flow or per-file notes unless it is a genuinely separate end-to-end flow (keep total notes <= 24).
+Deepen only `[feature or module name]` in my vibe-debt Atlas.
+- Do NOT create redundant sub-flow or per-file notes unless it is a genuinely separate end-to-end flow.
 - Read the existing AI notes for this area first and MERGE new details without dropping previously verified contracts, failure modes, or CS foundations.
 - Verify every `file:line` anchor with `rg -n` (no hand-counted line numbers).
-- Run `vibedebt check` at the end and report enrichment progress.
+- Run `vibe-debt check` at the end and report enrichment progress.
 ```
 
 ### Prompt 3 — Sync After Code Changes (ongoing)
@@ -63,9 +63,9 @@ Deepen only `[feature or module name]` in my vibedebt Atlas.
 After a PR or refactor (or when the stale banner appears in the viewer):
 
 ```text
-Run `vibedebt stale` on this repo and refresh only the affected Atlas notes.
+Run `vibe-debt status` on this repo and refresh only the affected Atlas notes.
 - Read each stale note first and merge only what changed — preserve all other verified contracts and CS notes.
-- Re-verify modified `file:line` anchors with `rg -n` and run `vibedebt check`.
+- Re-verify modified `file:line` anchors with `rg -n` and run `vibe-debt check`.
 ```
 
 ---
@@ -73,6 +73,6 @@ Run `vibedebt stale` on this repo and refresh only the affected Atlas notes.
 ## 3. When to stop
 
 You do **not** need 100% file coverage. Stop once:
-1. `00-Architecture` and **3–5 core execution flows** are linked cleanly.
-2. `vibedebt check` reports **PASS (0 errors)** and total notes stay **<= 24**.
+1. `00-Architecture` and your **core execution flows** are linked cleanly.
+2. `vibe-debt check` reports **PASS (0 errors)**.
 3. The **1–2 modules you are actively working on** have full contracts and CS explanations — leave untouched legacy areas as skeleton notes until you actually need them.

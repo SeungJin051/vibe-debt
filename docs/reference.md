@@ -35,7 +35,7 @@ vibe-debt mcp                 # start stdio MCP server (read-only by default; --
 
 ```bash
 vibe-debt init [--repo <dir>] [--atlas <dir>] [--lang en|ko] [--editor vscode|cursor]
-vibe-debt scan [--repo <dir>] [--deep] [--max-modules <16>]
+vibe-debt scan [--repo <dir>] [--deep] [--max-modules <N>]
 vibe-debt stale [--repo <dir>]
 vibe-debt sync-note --type <architecture|flow|module|infra|schema|pipeline|concept> --title <title> --source-files <a,b>
 vibe-debt sync-batch [--repo <dir>] [--file <notes.json>] [--only-missing] [--allow-secrets] [--no-html]

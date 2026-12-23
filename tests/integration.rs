@@ -1020,6 +1020,52 @@ public class WorkflowController {
     );
 }
 
+#[test]
+fn test_unlimited_modules_and_no_bootstrap_orphan_noise() {
+    let tmp = TempDir::new().unwrap();
+    let repo = tmp.path().join("many-modules-repo");
+    let atlas = tmp.path().join("many-modules-atlas");
+
+    // Create 28 distinct Gradle subprojects (> old 20/24 caps)
+    for i in 0..28 {
+        let dir = repo.join(format!("modules/svc-{i:02}/src/main/java/com/acme/svc{i:02}"));
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(
+            dir.join(format!("Svc{i:02}App.java")),
+            format!("package com.acme.svc{i:02};\npublic class Svc{i:02}App {{}}\n"),
+        )
+        .unwrap();
+    }
+
+    let overrides = ContextOverrides {
+        atlas_dir: Some(atlas.to_string_lossy().to_string()),
+        repo_slug: Some("many-modules".to_string()),
+        ..Default::default()
+    };
+
+    // max_modules = 0 (default): all 28 modules kept without folding into misc
+    let boot = bootstrap_atlas(&repo, &overrides, false, false, true, 0).unwrap();
+    assert_eq!(boot.scan_summary.modules, 28);
+
+    // Default check (max_notes = 0): zero too_many_notes warnings and zero orphan_module warnings on bootstrap skeletons
+    let report = check_atlas(&repo, &overrides, None, false, 0);
+    assert!(report.ok);
+    assert!(
+        !report.warnings.iter().any(|w| w.code == "too_many_notes"),
+        "unexpected too_many_notes warning: {:?}",
+        report.warnings
+    );
+    assert!(
+        !report.warnings.iter().any(|w| w.code == "orphan_module"),
+        "bootstrap skeletons should not trigger orphan_module noise: {:?}",
+        report.warnings
+    );
+
+    // Explicit --max-notes 20 still works as opt-in warning
+    let capped = check_atlas(&repo, &overrides, None, false, 20);
+    assert!(capped.warnings.iter().any(|w| w.code == "too_many_notes"));
+}
+
 
 
 

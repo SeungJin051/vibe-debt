@@ -135,7 +135,7 @@ enum Commands {
         allow_inside_repo: bool,
         #[arg(long = "no-html")]
         no_html: bool,
-        #[arg(long = "max-modules", default_value_t = 16)]
+        #[arg(long = "max-modules", default_value_t = 0)]
         max_modules: usize,
     },
     Scan {
@@ -146,7 +146,7 @@ enum Commands {
         window: usize,
         #[arg(long)]
         deep: bool,
-        #[arg(long = "max-modules", default_value_t = 16)]
+        #[arg(long = "max-modules", default_value_t = 0)]
         max_modules: usize,
     },
     Check {
@@ -157,7 +157,7 @@ enum Commands {
         strict: bool,
         #[arg(long)]
         json: bool,
-        #[arg(long = "max-notes", default_value_t = 24)]
+        #[arg(long = "max-notes", default_value_t = 0)]
         max_notes: usize,
     },
     Mcp {

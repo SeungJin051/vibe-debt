@@ -492,8 +492,7 @@ pub fn bootstrap_atlas(
         ));
     }
 
-    let clamped = max_modules.clamp(4, 20);
-    let scan = scan_repo(&ctx.repo_root, 40, true, clamped);
+    let scan = scan_repo(&ctx.repo_root, 40, true, max_modules);
     let clusters = scan.module_clusters.as_deref().unwrap_or(&[]);
     let routes = scan.routes.as_deref().unwrap_or(&[]);
     let schemas = scan.extracted_schemas.as_deref().unwrap_or(&[]);
