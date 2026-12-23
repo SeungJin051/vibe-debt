@@ -385,14 +385,14 @@
 
     const lanePlans = activeLanes.map((l) => {
       const list = buckets.get(l.id) || [];
-      const subCols = list.length >= 9 ? 2 : 1;
+      const subCols = list.length >= 18 ? 3 : list.length >= 9 ? 2 : 1;
       const colWidths = Array(subCols).fill(156);
       const rows = Math.ceil(list.length / subCols);
       const rowHeights = Array(rows).fill(34);
       list.forEach((n, idx) => {
         const box = measureNodeBox(n);
-        const c = subCols === 2 ? idx % 2 : 0;
-        const r = subCols === 2 ? Math.floor(idx / 2) : idx;
+        const c = idx % subCols;
+        const r = Math.floor(idx / subCols);
         if (box.w > colWidths[c]) colWidths[c] = box.w;
         if (box.h > rowHeights[r]) rowHeights[r] = box.h;
       });
@@ -433,8 +433,8 @@
       }
 
       plan.list.forEach((n, idx) => {
-        const c = plan.subCols === 2 ? idx % 2 : 0;
-        const r = plan.subCols === 2 ? Math.floor(idx / 2) : idx;
+        const c = idx % plan.subCols;
+        const r = Math.floor(idx / plan.subCols);
         baseObsPos.set(n.id, { x: colCenterX[c], y: rowCenterY[r] });
       });
 
@@ -647,12 +647,16 @@
   }
 
   /* Chrome: Topbar, Breadcrumbs, Statusbar */
+  let chromeIconsReady = false;
   function renderChrome() {
-    document.getElementById('toggleInspBtn').innerHTML = ic('sidebarR');
-    document.getElementById('histBackBtn').innerHTML = ic('arrowL', 'ic-sm');
-    document.getElementById('histFwdBtn').innerHTML = ic('arrowR', 'ic-sm');
-    document.getElementById('cmdIcon').innerHTML = ic('search', 'ic-sm');
-    document.getElementById('bannerIcon').innerHTML = ic('alert', 'ic-sm', 'var(--stale)');
+    if (!chromeIconsReady) {
+      chromeIconsReady = true;
+      document.getElementById('toggleInspBtn').innerHTML = ic('sidebarR');
+      document.getElementById('histBackBtn').innerHTML = ic('arrowL', 'ic-sm');
+      document.getElementById('histFwdBtn').innerHTML = ic('arrowR', 'ic-sm');
+      document.getElementById('cmdIcon').innerHTML = ic('search', 'ic-sm');
+      document.getElementById('bannerIcon').innerHTML = ic('alert', 'ic-sm', 'var(--stale)');
+    }
     document.getElementById('toggleInspBtn').classList.toggle('active', !state.inspCollapsed);
     document.getElementById('histBackBtn').disabled = state.backStack.length === 0;
     document.getElementById('histFwdBtn').disabled = state.fwdStack.length === 0;
@@ -843,6 +847,9 @@
       ? `<span class="leg-sep"></span><button class="leg-btn leg-ai-btn${state.aiOnly ? ' active' : ''}" id="aiOnlyToggle" title="${esc(t('filterAiOnly'))}"><span>${esc(t('filterAiOnly'))}</span><span class="leg-cnt">${aiTotal}</span></button>`
       : '';
 
+    const isDense = visEdges.length > 120;
+    const hasLockedFocus = Boolean(selId || selEdge);
+
     stage.innerHTML =
       subbarHtml +
       '<div class="canvas-wrap" id="canvasWrap">' +
@@ -852,7 +859,7 @@
               return `<button class="leg-btn${on ? '' : ' off'}" data-tt="${tp}" title="${esc(typeLabel(tp))}"><span class="legend-dot" style="background:${on ? typeColor(tp) : 'transparent'};border:1.5px solid ${typeColor(tp)}"></span><span>${esc(typeLabel(tp))}</span><span class="leg-cnt">${cnt}</span></button>`;
             }).join('')}${aiToggleHtml}${staleTotal > 0 ? `<span class="leg-item"><span class="leg-stale"></span>${esc(t('filterStale'))}</span>` : ''}</div>`
           : '') +
-        '<svg class="onto-svg" id="ontoSvg"><defs>' +
+        `<svg class="onto-svg${isDense ? ' dense-graph' : ''}${hasLockedFocus ? ' has-focus' : ''}" id="ontoSvg"><defs>` +
           '<marker id="arrIn" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="5.6" markerHeight="5.6" orient="auto"><path d="M 0 1 L 7 4 L 0 7 z" fill="#93c5fd" /></marker>' +
           '<marker id="arrOut" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="5.6" markerHeight="5.6" orient="auto"><path d="M 0 1 L 7 4 L 0 7 z" fill="#f4f4f5" /></marker>' +
         `</defs><g id="ontoWorld" transform="translate(${cam.x},${cam.y}) scale(${cam.scale})">` +
@@ -861,25 +868,21 @@
             const a = obsPos.get(e.source), b = obsPos.get(e.target);
             if (!a || !b) return '';
             const d = edgeBezierPath(a.x, a.y, measureNodeBox(nodeById.get(e.source)), b.x, b.y, measureNodeBox(nodeById.get(e.target)));
-            let cls = '', marker = '';
-            if (selEdge) { cls = e.key === selEdge.key ? 'hi-edge-sel' : 'dim'; marker = e.key === selEdge.key ? 'marker-end="url(#arrOut)"' : ''; }
-            else if (selId) {
-              if (e.target === selId) { cls = 'hi-in'; marker = 'marker-end="url(#arrIn)"'; }
-              else if (e.source === selId) { cls = 'hi-out'; marker = 'marker-end="url(#arrOut)"'; }
-              else { cls = 'dim'; }
-            }
-            return `<g class="obs-edge-g" data-ekey="${esc(e.key)}" data-src="${esc(e.source)}" data-tgt="${esc(e.target)}" data-contract="${esc(e.contract)}"><path class="obs-edge-hit" d="${d}" /><path class="obs-edge ${cls}" d="${d}" ${marker} /></g>`;
+            return `<g class="obs-edge-g" data-ekey="${esc(e.key)}" data-src="${esc(e.source)}" data-tgt="${esc(e.target)}" data-contract="${esc(e.contract)}"><path class="obs-edge-hit" d="${d}" /><path class="obs-edge" d="${d}" /></g>`;
           }).join('')}</g>` +
           `<g id="nodesLayer">${visNodes.map((n) => {
             const p = obsPos.get(n.id);
             if (!p) return '';
-            const box = measureNodeBox(n), isSel = n.id === selId, isNbr = inN.has(n.id) || outN.has(n.id), isDim = Boolean(selId || selEdge) && !isSel && !isNbr;
+            const box = measureNodeBox(n);
             const isSkel = n.generatedBy === 'bootstrap';
-            return `<g class="obs-node ${isSkel ? 'skeleton ' : ''}${n.status === 'verified' ? 'verified ' : ''}${isSel ? 'selected ' : ''}${isNbr ? 'neighbor ' : ''}${isDim ? 'dim' : ''}" data-nid="${esc(n.id)}" transform="translate(${p.x.toFixed(1)},${p.y.toFixed(1)})">${renderPillNodeInner(n, box)}</g>`;
+            return `<g class="obs-node ${isSkel ? 'skeleton ' : ''}${n.status === 'verified' ? 'verified' : ''}" data-nid="${esc(n.id)}" transform="translate(${p.x.toFixed(1)},${p.y.toFixed(1)})">${renderPillNodeInner(n, box)}</g>`;
           }).join('')}</g>` +
         '</g></svg><div class="edge-tip" id="edgeTip"></div>' +
         `<div class="canvas-hud"><button class="hud-btn" id="zOut">−</button><span class="hud-btn" id="zPct" style="cursor:default;font-family:var(--font-mono)">${Math.round(cam.scale * 100)}%</span><button class="hud-btn" id="zIn">+</button><span class="hud-sep"></span><button class="hud-btn" id="fitB" title="${esc(t('fitTitle'))}">${esc(t('fit'))}</button><span class="hud-sep"></span><button class="hud-btn" id="spOut" title="${esc(t('spreadDown'))}"${state.spread <= 1.0 ? ' disabled' : ''}>−</button><button class="hud-btn" id="spVal" title="${esc(t('spreadReset'))}" style="font-family:var(--font-mono)">${esc(t('spreadLabel'))} ${state.spread.toFixed(2).replace(/\.?0+$/, '')}x</button><button class="hud-btn" id="spIn" title="${esc(t('spreadUp'))}"${state.spread >= 2.6 ? ' disabled' : ''}>+</button></div>` +
       '</div>';
+
+    indexOntologySvgDom();
+    updateHighlightInPlace();
 
     stage.querySelectorAll('[data-sf]').forEach((b) => b.addEventListener('click', () => { state.statusFilter = b.getAttribute('data-sf'); renderStage(true); }));
     stage.querySelectorAll('[data-tt]').forEach((b) => b.addEventListener('click', () => {
@@ -897,37 +900,94 @@
     if (refit) fitCanvasToWorld(false);
   }
 
-  function updateHighlightInPlace() {
+  let svgDom = null;
+  function indexOntologySvgDom() {
     const svg = document.getElementById('ontoSvg');
-    if (!svg || state.view !== 'ontology') return;
-    const focusId = state.hoveredId || (state.selectedId && obsPos.has(state.selectedId) ? state.selectedId : null);
-    const selKey = state.hoveredId ? null : state.selectedEdgeKey;
-    const inN = new Set(), outN = new Set();
-    svg.querySelectorAll('.obs-edge-g').forEach((g) => {
-      const s = g.getAttribute('data-src'), tg = g.getAttribute('data-tgt'), k = g.getAttribute('data-ekey');
-      const path = g.querySelector('.obs-edge');
-      if (!path) return;
-      path.classList.remove('dim', 'hi-in', 'hi-out', 'hi-edge-sel');
-      path.removeAttribute('marker-end');
-      if (selKey) {
-        if (k === selKey) { path.classList.add('hi-edge-sel'); path.setAttribute('marker-end', 'url(#arrOut)'); inN.add(s); outN.add(tg); }
-        else path.classList.add('dim');
-      } else if (focusId && tg === focusId) { path.classList.add('hi-in'); path.setAttribute('marker-end', 'url(#arrIn)'); inN.add(s); }
-      else if (focusId && s === focusId) { path.classList.add('hi-out'); path.setAttribute('marker-end', 'url(#arrOut)'); outN.add(tg); }
-      else if (focusId) path.classList.add('dim');
-    });
-    const hasFocus = Boolean(focusId || selKey);
+    if (!svg) { svgDom = null; return; }
+    const nodeEls = new Map();
+    const edgesByNode = new Map();
+    const edgeByKey = new Map();
     svg.querySelectorAll('.obs-node').forEach((el) => {
       const id = el.getAttribute('data-nid');
-      const isSel = id === state.selectedId;
-      const isHov = id === state.hoveredId;
-      const isActive = id === focusId;
-      const isNbr = inN.has(id) || outN.has(id);
-      el.classList.toggle('selected', isSel);
-      el.classList.toggle('hovered', isHov && !isSel);
-      el.classList.toggle('neighbor', isNbr);
-      el.classList.toggle('dim', hasFocus && !isActive && !isNbr);
+      if (id) nodeEls.set(id, el);
     });
+    svg.querySelectorAll('.obs-edge-g').forEach((g) => {
+      const src = g.getAttribute('data-src'), tgt = g.getAttribute('data-tgt'), key = g.getAttribute('data-ekey');
+      const path = g.querySelector('.obs-edge');
+      if (!path) return;
+      const rec = { key, src, tgt, path };
+      if (key) edgeByKey.set(key, rec);
+      if (src) { if (!edgesByNode.has(src)) edgesByNode.set(src, []); edgesByNode.get(src).push(rec); }
+      if (tgt && tgt !== src) { if (!edgesByNode.has(tgt)) edgesByNode.set(tgt, []); edgesByNode.get(tgt).push(rec); }
+    });
+    svgDom = { svg, nodeEls, edgesByNode, edgeByKey, hiNodes: new Set(), hiEdges: new Set(), hoveredEl: null };
+  }
+
+  function updateHighlightInPlace() {
+    if (!svgDom || state.view !== 'ontology') return;
+    const { svg, nodeEls, edgesByNode, edgeByKey, hiNodes, hiEdges } = svgDom;
+    if (!svg.isConnected) { indexOntologySvgDom(); if (!svgDom) return; }
+
+    // Clear ONLY previously highlighted elements (O(degree) instead of scanning all 360+ edges)
+    for (const path of hiEdges) {
+      path.classList.remove('hi-in', 'hi-out', 'hi-edge-sel');
+      path.removeAttribute('marker-end');
+    }
+    hiEdges.clear();
+    for (const el of hiNodes) {
+      el.classList.remove('selected', 'neighbor', 'hovered');
+    }
+    hiNodes.clear();
+    if (svgDom.hoveredEl) {
+      svgDom.hoveredEl.classList.remove('hovered');
+      svgDom.hoveredEl = null;
+    }
+
+    const selId = state.selectedId && nodeEls.has(state.selectedId) ? state.selectedId : null;
+    const selKey = state.selectedEdgeKey && edgeByKey.has(state.selectedEdgeKey) ? state.selectedEdgeKey : null;
+    const hovId = state.hoveredId && nodeEls.has(state.hoveredId) ? state.hoveredId : null;
+    const hasLockedFocus = Boolean(selId || selKey);
+
+    // Only dim unrelated nodes/edges on deliberate click selection — hovering never strobes the canvas!
+    svg.classList.toggle('has-focus', hasLockedFocus);
+
+    const markNode = (id, cls) => {
+      const el = nodeEls.get(id);
+      if (el) { el.classList.add(cls); hiNodes.add(el); }
+    };
+    const markEdge = (rec, cls, marker) => {
+      rec.path.classList.add(cls);
+      if (marker) rec.path.setAttribute('marker-end', marker);
+      hiEdges.add(rec.path);
+    };
+
+    if (selKey) {
+      const rec = edgeByKey.get(selKey);
+      if (rec) {
+        markEdge(rec, 'hi-edge-sel', 'url(#arrOut)');
+        markNode(rec.src, 'neighbor');
+        markNode(rec.tgt, 'neighbor');
+      }
+    } else if (selId) {
+      markNode(selId, 'selected');
+      for (const rec of edgesByNode.get(selId) || []) {
+        if (rec.tgt === selId) { markEdge(rec, 'hi-in', 'url(#arrIn)'); markNode(rec.src, 'neighbor'); }
+        else if (rec.src === selId) { markEdge(rec, 'hi-out', 'url(#arrOut)'); markNode(rec.tgt, 'neighbor'); }
+      }
+    } else if (hovId) {
+      // Calm local hover spotlight when nothing is selected: light up hovered node + its own edges only
+      markNode(hovId, 'hovered');
+      for (const rec of edgesByNode.get(hovId) || []) {
+        if (rec.tgt === hovId) { markEdge(rec, 'hi-in', 'url(#arrIn)'); markNode(rec.src, 'neighbor'); }
+        else if (rec.src === hovId) { markEdge(rec, 'hi-out', 'url(#arrOut)'); markNode(rec.tgt, 'neighbor'); }
+      }
+    }
+
+    // Subtle hover ring on another node even while a selection is locked (without flashing the selection)
+    if (hasLockedFocus && hovId && hovId !== selId) {
+      const hEl = nodeEls.get(hovId);
+      if (hEl) { hEl.classList.add('hovered'); svgDom.hoveredEl = hEl; }
+    }
   }
 
   function setSpread(nextSpread) {
@@ -1041,16 +1101,17 @@
     document.querySelectorAll('[data-pe]').forEach((el) => el.classList.toggle('trace-now', Number(el.getAttribute('data-pe')) === clamped - 1));
     const bar = document.getElementById('traceBar');
     if (bar && st) {
-      const anchorHtml = st.anchor ? formatInline(`\`${st.anchor}\``) : '';
+      const anchorHtml = st.anchor ? `<div class="trace-anchor">${formatInline(`\`${st.anchor}\``)}</div>` : '';
       bar.innerHTML =
         `<div class="trace-hdr"><div class="trace-title-g"><span class="trace-step-badge">${clamped + 1} / ${steps.length}</span><strong>0${st.step}. ${esc(st.node.title)}</strong></div>` +
-        `<div class="trace-ctrls">${anchorHtml}<button class="trace-ctrl-btn" id="tracePrev" ${clamped <= 0 ? 'disabled' : ''} title="Previous step (←)">‹</button><button class="trace-ctrl-btn" id="traceNext" ${clamped >= steps.length - 1 ? 'disabled' : ''} title="Next step (→)">›</button><button class="trace-ctrl-btn" id="traceClose" title="Close (Esc)">×</button></div></div>` +
+        `<div class="trace-ctrls"><button class="trace-ctrl-btn" id="tracePrev" ${clamped <= 0 ? 'disabled' : ''} title="Previous step (←)">‹</button><button class="trace-ctrl-btn" id="traceNext" ${clamped >= steps.length - 1 ? 'disabled' : ''} title="Next step (→)">›</button><button class="trace-ctrl-btn" id="traceClose" title="Close (Esc)">×</button></div></div>` +
+        anchorHtml +
         `<div class="trace-desc">${formatInline(st.desc)}</div>`;
       bar.classList.add('show');
       bar.querySelector('#tracePrev')?.addEventListener('click', () => { stopTrace(true); showFlowStep(clamped - 1, steps); });
       bar.querySelector('#traceNext')?.addEventListener('click', () => { stopTrace(true); showFlowStep(clamped + 1, steps); });
       bar.querySelector('#traceClose')?.addEventListener('click', () => stopTrace(false));
-      bar.querySelectorAll('[data-wl]').forEach((wl) => wl.addEventListener('click', () => { const tid = resolveKey(wl.getAttribute('data-wl')); if (tid) selectNode(tid, true); }));
+      bar.querySelectorAll('[data-jn]').forEach((btn) => btn.addEventListener('click', () => { const tid = btn.getAttribute('data-jn'); if (tid) selectNode(tid, true); }));
     }
     selectNode(st.node.id, false, { focusDuration: 420 });
   }
@@ -1331,10 +1392,15 @@
       }
     } else {
       const visIds = new Set(visibleGraphNodes().map((n) => n.id));
+      const nbrs = [];
       for (const e of edgeList) {
         if (!visIds.has(e.source) || !visIds.has(e.target)) continue;
-        if (e.source === nodeId && posMap.has(e.target)) groupIds.add(e.target);
-        else if (e.target === nodeId && posMap.has(e.source)) groupIds.add(e.source);
+        if (e.source === nodeId && posMap.has(e.target)) nbrs.push(e.target);
+        else if (e.target === nodeId && posMap.has(e.source)) nbrs.push(e.source);
+      }
+      // On large graphs, fitting a 20-neighbor hub zooms way out to unreadable tiny text; focus calmly on the hub itself.
+      if (nbrs.length <= 10) {
+        for (const nid of nbrs) groupIds.add(nid);
       }
     }
 
@@ -1560,6 +1626,7 @@
       state.fwdStack.length = 0;
     }
   }
+  let lastSyncedHash = '';
   function syncUrlHash(push = true) {
     if (applyingHash) return;
     const p = new URLSearchParams();
@@ -1568,8 +1635,15 @@
     if (state.selectedEdgeKey) p.set('e', state.selectedEdgeKey);
     if (state.view === 'flow' && state.activeFlowId) p.set('f', state.activeFlowId);
     const next = `#${p.toString()}`;
-    if (window.location.hash === next) return;
-    try { push ? (window.location.hash = next) : window.history.replaceState(null, '', next); } catch {}
+    if (window.location.hash === next) { lastSyncedHash = next; return; }
+    lastSyncedHash = next;
+    try {
+      if (push && window.history && typeof window.history.pushState === 'function') {
+        window.history.pushState(null, '', next);
+      } else if (window.history && typeof window.history.replaceState === 'function') {
+        window.history.replaceState(null, '', next);
+      }
+    } catch {}
   }
 
   function applySnapshot(snap) {
@@ -1658,15 +1732,20 @@
     syncUrlHash(false);
   }
 
-  window.addEventListener('hashchange', () => {
-    const raw = window.location.hash.replace(/^#/, '');
+  const handleBrowserNav = () => {
+    const curHash = window.location.hash;
+    if (!curHash || curHash === lastSyncedHash) return;
+    lastSyncedHash = curHash;
+    const raw = curHash.replace(/^#/, '');
     if (!raw) return;
     applyingHash = true;
     try {
       const p = new URLSearchParams(raw);
       applySnapshot({ view: p.get('v') || 'ontology', selectedId: p.get('n') || null, selectedEdgeKey: p.get('e') || null, activeFlowId: p.get('f') || state.activeFlowId });
     } finally { applyingHash = false; }
-  });
+  };
+  window.addEventListener('hashchange', handleBrowserNav);
+  window.addEventListener('popstate', handleBrowserNav);
 
   function renderAll(refit = false) { renderChrome(); renderStage(refit); renderInspector(); }
 
