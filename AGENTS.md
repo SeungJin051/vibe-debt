@@ -21,4 +21,4 @@ If the user just cloned/opened this repository and asks how to get started, how 
 - **Zero external CDNs in `atlas.html`**: never add external CDN links to the viewer.
 - **Zero-footprint**: target repositories must never be modified by `vibe-debt`.
 - **Viewer modularity**: edit `assets/viewer/style.css` and `assets/viewer/app.js` (embedded via `include_str!` and compacted once by `src/html.rs`).
-- **Verify before finishing**: run `cargo clippy --all-targets -- -D warnings`, `cargo test`, and rebuild the demo via `cargo run --release -- build --atlas ./examples/mcp-gateway-demo --repo-slug demo-mcp-gateway --skip-stale`.
+- **Verify before finishing**: run `cargo clippy --all-targets -- -D warnings` and `cargo test`.

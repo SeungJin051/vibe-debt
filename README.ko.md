@@ -20,25 +20,12 @@ AI 코딩 에이전트 덕분에 기능은 빠르게 만들 수 있게 됐지만
 curl -fsSL https://raw.githubusercontent.com/SeungJin051/vibe-debt/main/install.sh | sh
 ```
 
-또는 Cargo로 소스 빌드:
-
-```bash
-cargo install --git https://github.com/SeungJin051/vibe-debt.git
-vibe-debt setup
-```
-
 ### 아무 레포나 지도 만들기
 
 ```bash
 cd /path/to/your-repo
 vibe-debt bootstrap   # tree-sitter AST 기반 스켈레톤을 수십 ms 만에 생성
 vibe-debt             # 브라우저에서 라이브 2-Pane 뷰어 열기 (SSE 자동 새로고침)
-```
-
-내장 오프라인 데모 다시 빌드하기:
-
-```bash
-cargo run --release -- build --atlas ./examples/mcp-gateway-demo --repo-slug demo-mcp-gateway --skip-stale
 ```
 
 ## 문서

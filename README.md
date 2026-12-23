@@ -20,25 +20,12 @@ AI coding agents make it easy to ship features fast, but a week later the code c
 curl -fsSL https://raw.githubusercontent.com/SeungJin051/vibe-debt/main/install.sh | sh
 ```
 
-Or build from source with Cargo:
-
-```bash
-cargo install --git https://github.com/SeungJin051/vibe-debt.git
-vibe-debt setup
-```
-
 ### Map any repository
 
 ```bash
 cd /path/to/your-repo
 vibe-debt bootstrap   # generates AST-backed skeleton in milliseconds
 vibe-debt             # opens live 2-pane viewer in your browser (auto-reloads via SSE)
-```
-
-To rebuild the built-in offline demo:
-
-```bash
-cargo run --release -- build --atlas ./examples/mcp-gateway-demo --repo-slug demo-mcp-gateway --skip-stale
 ```
 
 ## Documentation

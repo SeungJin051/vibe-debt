@@ -447,28 +447,67 @@ fn test_mcp_stdio_read_only_and_write_and_setup_embedded_skills() {
 }
 
 #[test]
-fn test_demo_atlas_compiles_cleanly() {
-    let demo_atlas = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/mcp-gateway-demo");
+fn test_full_atlas_all_note_types_compiles_cleanly() {
     let tmp = TempDir::new().unwrap();
-    let out_html = tmp.path().join("demo.html");
+    let repo = tmp.path().join("sample-repo");
+    let atlas = tmp.path().join("sample-atlas");
+    fs::create_dir_all(repo.join("src")).unwrap();
+    fs::write(repo.join("src/index.ts"), "export function dispatch() { return 1; }\n").unwrap();
+
     let overrides = ContextOverrides {
-        atlas_dir: Some(demo_atlas.to_string_lossy().to_string()),
-        repo_slug: Some("demo-mcp-gateway".to_string()),
+        atlas_dir: Some(atlas.to_string_lossy().to_string()),
+        repo_slug: Some("sample-app".to_string()),
         ..Default::default()
     };
-    let built = build_atlas_html(
-        Path::new(env!("CARGO_MANIFEST_DIR")),
-        &overrides,
-        None,
-        Some(&out_html),
-        true,
-        "",
-    )
-    .unwrap();
-    assert_eq!(built.stats.total, 12);
-    assert_eq!(built.stats.tables, 4);
-    assert_eq!(built.stats.concepts, 2);
+
+    let notes = vec![
+        make_note(
+            "architecture",
+            "00-Architecture",
+            "Architecture: Sample App",
+            &["src/index.ts"],
+            "## Core Flows\n- [[dispatch-flow]]\n## Modules\n- [[router]]\n## Schema\n- [[app-db]]",
+        ),
+        make_note(
+            "flow",
+            "dispatch-flow",
+            "Flow: Request Dispatch",
+            &["src/index.ts"],
+            "## Execution Flow\n1. **Entry** — `src/index.ts:1` routes into [[router]] and writes [[app-db]] per [[RPC Contract]].",
+        ),
+        make_note(
+            "module",
+            "router",
+            "Module: Router",
+            &["src/index.ts"],
+            "## Purpose\nRoutes incoming calls to handlers (`src/index.ts:1`).",
+        ),
+        make_note(
+            "schema",
+            "app-db",
+            "Schema: App DB",
+            &["src/index.ts"],
+            "## Tables\n| Table | PK | Key Columns | Relations |\n|---|---|---|---|\n| `users` | `id` | `email` | — |\n| `orders` | `id` | `user_id` | `user_id -> users.id` |",
+        ),
+        make_note(
+            "concept",
+            "RPC Contract",
+            "RPC Contract",
+            &[],
+            "## Definition\nShared request/response envelope across services.",
+        ),
+    ];
+
+    sync_note_batch(&repo, &overrides, &notes, &SyncOptions::default()).unwrap();
+
+    let out_html = tmp.path().join("atlas.html");
+    let built = build_atlas_html(&repo, &overrides, None, Some(&out_html), true, "").unwrap();
+    assert_eq!(built.stats.total, 5);
+    assert_eq!(built.stats.tables, 2);
+    assert_eq!(built.stats.concepts, 1);
     assert!(out_html.exists());
+    let html = fs::read_to_string(&out_html).unwrap();
+    assert!(!html.contains("https://cdn."));
 }
 
 #[test]
