@@ -66,7 +66,7 @@
       staleBanner: '코드 변경으로 업데이트가 필요한 노트가 {n}개 있습니다.', reviewNow: '변경된 노드 보기',
       fit: '맞춤', fitTitle: '화면 맞춤 (F)', playTrace: '흐름 재생 (T)', stopTrace: '중지 (T)',
       spreadLabel: '간격', spreadDown: '노드 간격 좁히기', spreadUp: '노드 간격 넓히기', spreadReset: '기본 간격(1.0x)으로 복원',
-      filterAll: '전체', filterStale: '코드 변경됨', expandDocs: '전체 문서', backToGraph: '이전으로 (Esc)',
+      filterAll: '전체', filterStale: '코드 변경됨', filterAiOnly: 'AI 보강만', expandDocs: '전체 문서', backToGraph: '이전으로 (Esc)',
       hints: '노드/연결선 클릭 · ⌘B 문서 패널 · ⌘K 검색 · 1/2/3/Space 뷰 · Flow ←/→ 스텝',
       briefTitle: '핵심 브리핑', csTitle: '핵심 개념 · CS 지식', connSection: '연결 관계 상세 (Connection Contracts)',
       noConn: '아직 연결된 다른 노드가 없습니다.', edgeViewTitle: '연결 관계 계약 (Connection Contract)',
@@ -83,7 +83,7 @@
       staleBanner: '{n} mapped notes are stale against current code changes.', reviewNow: 'Filter stale',
       fit: 'Fit', fitTitle: 'Fit view (F)', playTrace: 'Play Trace (T)', stopTrace: 'Stop (T)',
       spreadLabel: 'Gap', spreadDown: 'Decrease node spacing', spreadUp: 'Increase node spacing', spreadReset: 'Reset node spacing (1.0x)',
-      filterAll: 'All', filterStale: 'Stale', expandDocs: 'Full Docs', backToGraph: 'Back (Esc)',
+      filterAll: 'All', filterStale: 'Stale', filterAiOnly: 'Enriched only', expandDocs: 'Full Docs', backToGraph: 'Back (Esc)',
       hints: 'Click nodes or edges · ⌘B Pane · ⌘K Search · 1/2/3/Space Views · Flow ←/→ Steps',
       briefTitle: 'Quick Briefing', csTitle: 'Core Concepts & CS Foundations', connSection: 'Connection Contracts (Incoming & Outgoing)',
       noConn: 'No linked nodes yet.', edgeViewTitle: 'Connection Contract',
@@ -107,8 +107,10 @@
     prevView: 'ontology',
     selectedId: null,
     selectedEdgeKey: null,
+    hoveredId: null,
     activeFlowId: null,
     enabledTypes: new Set(['flow', 'module', 'schema', 'infra', 'pipeline']),
+    aiOnly: false,
     statusFilter: 'all',
     inspCollapsed: false,
     bannerDismissed: false,
@@ -252,28 +254,11 @@
     return box;
   }
 
-  function computeDynamicLanes(mapNodes) {
-    const profileLanes = getProfileLanes();
-    const present = profileLanes.filter((l) => l.id !== 'concept' && mapNodes.some((n) => n._layer === l.id));
-    const laneX = {};
-    if (present.length >= 2) {
-      const spacing = present.length === 2 ? 440 : present.length === 3 ? 360 : 320;
-      const startX = 180;
-      baseLaneGuides = present.map((meta, idx) => {
-        const x = startX + idx * spacing;
-        laneX[meta.id] = x;
-        return { ...meta, x };
-      });
-      laneX.concept = startX + ((present.length - 1) * spacing) / 2;
-    } else {
-      baseLaneGuides = [];
-      for (const l of profileLanes) laneX[l.id] = 520;
-    }
-    return laneX;
-  }
+  let lastLayoutKey = '';
 
   function visibleGraphNodes() {
     let list = (DATA.nodes || []).filter((n) => n.type !== 'architecture' && state.enabledTypes.has(n.type));
+    if (state.aiOnly) list = list.filter((n) => n.generatedBy !== 'bootstrap');
     if (state.statusFilter === 'stale') list = list.filter((n) => n.stale);
     return list;
   }
@@ -296,141 +281,183 @@
     for (const [id, p] of baseObsPos.entries()) {
       obsPos.set(id, { x: cx + (p.x - cx) * s, y: cy + (p.y - cy) * s });
     }
-    activeLaneGuides = baseLaneGuides.map((l) => ({ ...l, x: cx + (l.x - cx) * s }));
-  }
-
-  function seededRand(seed) {
-    let s = seed >>> 0;
-    return () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; };
+    activeLaneGuides = baseLaneGuides.map((l) => ({
+      ...l,
+      x: cx + (l.x - cx) * s,
+      bandW: Math.round(l.bandW * (0.72 + 0.28 * s)),
+    }));
   }
 
   function ensureObsidianLayout(forceReset = false) {
-    const mapNodes = (DATA.nodes || []).filter((n) => n.type !== 'architecture');
-    if (!mapNodes.length) return;
-    if (!forceReset && baseObsPos.size === mapNodes.length && mapNodes.every((n) => baseObsPos.has(n.id))) {
+    const mapNodes = visibleGraphNodes();
+    if (!mapNodes.length) {
+      baseObsPos.clear();
+      obsPos.clear();
+      baseLaneGuides = [];
+      activeLaneGuides = [];
+      lastLayoutKey = '';
+      return;
+    }
+    const layoutKey = `${currentProfile()}|${mapNodes.map((n) => n.id).sort().join(',')}`;
+    if (!forceReset && layoutKey === lastLayoutKey && baseObsPos.size === mapNodes.length) {
       applySpreadPositions();
       return;
     }
-    const laneX = computeDynamicLanes(mapNodes);
+    lastLayoutKey = layoutKey;
     baseObsPos.clear();
 
-    const rng = seededRand(4211 + mapNodes.length);
-    const hasLanes = baseLaneGuides.length >= 2;
-    const perLane = new Map();
+    const profileLanes = getProfileLanes();
+    const presentLanes = profileLanes.filter((l) => l.id !== 'concept' && mapNodes.some((n) => n._layer === l.id));
+    const conceptNodes = mapNodes.filter((n) => n._layer === 'concept');
+
+    // Bucket nodes strictly into their architectural swimlane
+    const buckets = new Map();
+    const activeLanes = presentLanes.length ? presentLanes : [{ id: 'all', ko: 'MODULES', en: 'MODULES' }];
+    for (const l of activeLanes) buckets.set(l.id, []);
     for (const n of mapNodes) {
-      const k = hasLanes ? n._layer : (n.type === 'flow' ? 'flow' : n.type === 'module' ? 'module' : 'other');
-      if (!perLane.has(k)) perLane.set(k, []);
-      perLane.get(k).push(n);
+      if (n._layer === 'concept') continue;
+      const targetKey = buckets.has(n._layer) ? n._layer : activeLanes[0].id;
+      buckets.get(targetKey).push(n);
     }
 
-    const maxLaneCount = Math.max(1, ...[...perLane.values()].map((b) => b.length));
-    const totalH = Math.max(480, maxLaneCount * 96);
-    const sim = mapNodes.map((n) => {
-      const box = measureNodeBox(n);
-      const bucketKey = hasLanes ? n._layer : (n.type === 'flow' ? 'flow' : n.type === 'module' ? 'module' : 'other');
-      const bucket = perLane.get(bucketKey) || [n];
-      const bIdx = bucket.indexOf(n);
-      const ySpread = bucket.length > 1 ? 80 + (bIdx / (bucket.length - 1)) * (totalH - 120) : totalH / 2;
-      let bx = laneX[n._layer] ?? 520;
-      if (!hasLanes) bx = n.type === 'flow' ? 220 : (n.type === 'infra' || n.type === 'schema' || n.type === 'pipeline') ? 860 : 540 + (rng() - 0.5) * 260;
-      const by = n._layer === 'concept' ? totalH + 80 : ySpread;
-      return {
-        id: n.id, w: box.w, h: box.h,
-        x: bx + (rng() - 0.5) * 70,
-        y: by + (rng() - 0.5) * 32,
-        vx: 0, vy: 0, targetX: bx, targetY: by,
-      };
+    // Initial priority sort inside each lane: Flow first -> AI-enriched first -> higher degree -> title
+    const typeRank = { flow: 0, module: 1, schema: 2, infra: 3, pipeline: 4, concept: 5 };
+    const basePriority = (n) => [
+      typeRank[n.type] ?? 9,
+      n.generatedBy === 'bootstrap' ? 1 : 0,
+      -(n._degree || 0),
+      String(n.title || ''),
+    ];
+    const cmpNode = (a, b) => {
+      const pa = basePriority(a), pb = basePriority(b);
+      for (let i = 0; i < pa.length; i += 1) {
+        if (pa[i] < pb[i]) return -1;
+        if (pa[i] > pb[i]) return 1;
+      }
+      return 0;
+    };
+    for (const list of buckets.values()) list.sort(cmpNode);
+
+    // 3-pass Barycenter crossing-minimization across adjacent swimlanes
+    const visIdSet = new Set(mapNodes.map((n) => n.id));
+    const adj = new Map(mapNodes.map((n) => [n.id, []]));
+    for (const e of edgeList) {
+      if (!visIdSet.has(e.source) || !visIdSet.has(e.target)) continue;
+      adj.get(e.source).push(e.target);
+      adj.get(e.target).push(e.source);
+    }
+    const normRank = new Map();
+    const refreshRanks = () => {
+      for (const l of activeLanes) {
+        const list = buckets.get(l.id) || [];
+        const denom = Math.max(1, list.length - 1);
+        list.forEach((n, idx) => normRank.set(n.id, list.length === 1 ? 0.5 : idx / denom));
+      }
+    };
+    refreshRanks();
+    for (let pass = 0; pass < 3; pass += 1) {
+      const order = pass % 2 === 0 ? activeLanes : [...activeLanes].reverse();
+      for (const l of order) {
+        const list = buckets.get(l.id) || [];
+        if (list.length <= 2) continue;
+        const laneSet = new Set(list.map((n) => n.id));
+        const score = new Map();
+        for (const n of list) {
+          const extNbrs = (adj.get(n.id) || []).filter((id) => !laneSet.has(id) && normRank.has(id));
+          if (extNbrs.length) {
+            const avg = extNbrs.reduce((acc, id) => acc + normRank.get(id), 0) / extNbrs.length;
+            // Subtle tie-bias so flows & AI-enriched notes stay slightly higher when connected equally
+            score.set(n.id, avg + (n.type === 'flow' ? -0.06 : 0) + (n.generatedBy === 'bootstrap' ? 0.04 : 0));
+          } else {
+            score.set(n.id, (normRank.get(n.id) ?? 0.5) + (n.generatedBy === 'bootstrap' ? 0.35 : 0));
+          }
+        }
+        list.sort((a, b) => (score.get(a.id) - score.get(b.id)) || cmpNode(a, b));
+        refreshRanks();
+      }
+    }
+
+    // Compute clean, collision-free column coordinates; split very dense lanes (>= 9 nodes) into 2 tidy sub-columns
+    const LANE_GAP = 104;
+    const SUBCOL_GAP = 26;
+    const ROW_GAP = 22;
+    const BAND_PAD = 24;
+
+    const lanePlans = activeLanes.map((l) => {
+      const list = buckets.get(l.id) || [];
+      const subCols = list.length >= 9 ? 2 : 1;
+      const colWidths = Array(subCols).fill(156);
+      const rows = Math.ceil(list.length / subCols);
+      const rowHeights = Array(rows).fill(34);
+      list.forEach((n, idx) => {
+        const box = measureNodeBox(n);
+        const c = subCols === 2 ? idx % 2 : 0;
+        const r = subCols === 2 ? Math.floor(idx / 2) : idx;
+        if (box.w > colWidths[c]) colWidths[c] = box.w;
+        if (box.h > rowHeights[r]) rowHeights[r] = box.h;
+      });
+      const contentW = colWidths.reduce((a, b) => a + b, 0) + (subCols - 1) * SUBCOL_GAP;
+      const bandW = Math.max(contentW + BAND_PAD * 2, Math.max(110, (l[state.lang] || l.id).length * 8.4 + 44));
+      const totalH = rowHeights.reduce((a, b) => a + b, 0) + Math.max(0, rows - 1) * ROW_GAP;
+      return { lane: l, list, subCols, colWidths, rowHeights, contentW, bandW, totalH };
     });
 
-    const simMap = new Map(sim.map((s) => [s.id, s]));
-    const simEdges = edgeList
-      .map((e) => [simMap.get(e.source), simMap.get(e.target)])
-      .filter(([a, b]) => a && b)
-      .map(([a, b]) => [a, b, Math.max(220, (a.w + b.w) * 0.54 + 84)]);
+    const maxLaneH = Math.max(220, ...lanePlans.map((p) => p.totalH));
+    let curLeft = 60;
+    baseLaneGuides = [];
 
-    const xPull = hasLanes ? 0.024 : 0.011;
-    const len = sim.length;
-    for (let iter = 0; iter < 180; iter += 1) {
-      const alpha = 1 - iter / 200;
-      for (let i = 0; i < len; i += 1) {
-        const a = sim[i];
-        for (let j = i + 1; j < len; j += 1) {
-          const b = sim[j];
-          let dx = b.x - a.x, dy = b.y - a.y, d2 = dx * dx + dy * dy;
-          if (d2 < 360000) {
-            if (d2 < 1) { dx = 0.7; dy = 0.7; d2 = 1; }
-            const d = Math.sqrt(d2), rep = (15000 / d2) * alpha;
-            const fx = (dx / d) * rep, fy = (dy / d) * rep;
-            a.vx -= fx; a.vy -= fy;
-            b.vx += fx; b.vy += fy;
-          }
-          const minDx = (a.w + b.w) * 0.5 + 40, minDy = (a.h + b.h) * 0.5 + 34;
-          const adx = dx < 0 ? -dx : dx, ady = dy < 0 ? -dy : dy;
-          if (adx < minDx && ady < minDy) {
-            const ox = minDx - adx, oy = minDy - ady;
-            if (oy <= ox * 1.25) {
-              const py = oy * 0.28 * (dy >= 0 ? 1 : -1);
-              a.vy -= py; b.vy += py;
-            } else {
-              const px = ox * 0.22 * (dx >= 0 ? 1 : -1);
-              a.vx -= px; b.vx += px;
-            }
-          }
-        }
+    for (const plan of lanePlans) {
+      const centerX = curLeft + plan.bandW / 2;
+      baseLaneGuides.push({
+        ...plan.lane,
+        x: centerX,
+        bandW: plan.bandW,
+        count: plan.list.length,
+      });
+
+      const contentLeft = centerX - plan.contentW / 2;
+      const colCenterX = [];
+      let cxCursor = contentLeft;
+      for (let c = 0; c < plan.subCols; c += 1) {
+        colCenterX.push(cxCursor + plan.colWidths[c] / 2);
+        cxCursor += plan.colWidths[c] + SUBCOL_GAP;
       }
-      for (const [a, b, ideal] of simEdges) {
-        const dx = b.x - a.x, dy = b.y - a.y, d = Math.sqrt(dx * dx + dy * dy) || 1;
-        const k = (d - ideal) * 0.014 * alpha, fx = (dx / d) * k, fy = (dy / d) * k;
-        a.vx += fx; a.vy += fy;
-        b.vx -= fx; b.vy -= fy;
+
+      // Vertically center shorter lanes against the tallest lane for balanced architectural symmetry
+      const topOffset = 84 + Math.round((maxLaneH - plan.totalH) * 0.35);
+      const rowCenterY = [];
+      let cyCursor = topOffset;
+      for (let r = 0; r < plan.rowHeights.length; r += 1) {
+        rowCenterY.push(cyCursor + plan.rowHeights[r] / 2);
+        cyCursor += plan.rowHeights[r] + ROW_GAP;
       }
-      let maxStep = 0;
-      for (let i = 0; i < len; i += 1) {
-        const s = sim[i];
-        s.vx = (s.vx + (s.targetX - s.x) * xPull * alpha) * 0.78;
-        s.vy = (s.vy + (s.targetY - s.y) * 0.004 * alpha) * 0.78;
-        s.x += s.vx; s.y += s.vy;
-        const step = Math.abs(s.vx) + Math.abs(s.vy);
-        if (step > maxStep) maxStep = step;
-      }
-      if (iter > 40 && maxStep < 0.25) break;
+
+      plan.list.forEach((n, idx) => {
+        const c = plan.subCols === 2 ? idx % 2 : 0;
+        const r = plan.subCols === 2 ? Math.floor(idx / 2) : idx;
+        baseObsPos.set(n.id, { x: colCenterX[c], y: rowCenterY[r] });
+      });
+
+      curLeft += plan.bandW + LANE_GAP;
     }
 
-    // Strict deterministic AABB zero-overlap pass so no two node boxes ever collide
-    const PAD_X = 40, PAD_Y = 32;
-    for (let pass = 0; pass < 80; pass += 1) {
-      let overlapped = false;
-      for (let i = 0; i < len; i += 1) {
-        const a = sim[i];
-        for (let j = i + 1; j < len; j += 1) {
-          const b = sim[j];
-          const dx = b.x - a.x, dy = b.y - a.y;
-          const minDx = (a.w + b.w) * 0.5 + PAD_X;
-          const minDy = (a.h + b.h) * 0.5 + PAD_Y;
-          const adx = dx < 0 ? -dx : dx, ady = dy < 0 ? -dy : dy;
-          if (adx < minDx && ady < minDy) {
-            overlapped = true;
-            const ox = minDx - adx, oy = minDy - ady;
-            if (oy <= ox * 1.35) {
-              const dir = dy === 0 ? (i < j ? 1 : -1) : (dy > 0 ? 1 : -1);
-              const push = oy * 0.52 * dir;
-              a.y -= push; b.y += push;
-            } else {
-              const dir = dx === 0 ? (i < j ? 1 : -1) : (dx > 0 ? 1 : -1);
-              const push = ox * 0.52 * dir;
-              a.x -= push; b.x += push;
-            }
-          }
-        }
-      }
-      if (!overlapped) break;
+    // Place shared Concepts cleanly in a horizontal row beneath the swimlanes
+    if (conceptNodes.length) {
+      const totalSpanW = Math.max(300, curLeft - LANE_GAP - 60);
+      const conceptY = 84 + maxLaneH + 74;
+      const cBoxes = conceptNodes.map((n) => measureNodeBox(n));
+      const sumW = cBoxes.reduce((a, b) => a + b.w, 0) + Math.max(0, conceptNodes.length - 1) * 24;
+      let cx = 60 + (totalSpanW - sumW) / 2;
+      conceptNodes.forEach((n, i) => {
+        baseObsPos.set(n.id, { x: cx + cBoxes[i].w / 2, y: conceptY });
+        cx += cBoxes[i].w + 24;
+      });
     }
 
     let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
-    for (const s of sim) {
-      baseObsPos.set(s.id, { x: s.x, y: s.y });
-      if (s.x < x0) x0 = s.x; if (s.y < y0) y0 = s.y;
-      if (s.x > x1) x1 = s.x; if (s.y > y1) y1 = s.y;
+    for (const p of baseObsPos.values()) {
+      if (p.x < x0) x0 = p.x; if (p.y < y0) y0 = p.y;
+      if (p.x > x1) x1 = p.x; if (p.y > y1) y1 = p.y;
     }
     layoutCenter = { x: (x0 + x1) / 2, y: (y0 + y1) / 2 };
     applySpreadPositions();
@@ -697,11 +724,56 @@
       : { x1: ax + dx * t1, y1: ay + dy * t1, x2: bx - dx * t2, y2: by - dy * t2 };
   }
 
+  function edgeBezierPath(ax, ay, aBox, bx, by, bBox) {
+    const dx = bx - ax, dy = by - ay;
+    if (Math.abs(dx) < 0.01 && Math.abs(dy) < 0.01) return `M ${ax.toFixed(1)} ${ay.toFixed(1)} L ${bx.toFixed(1)} ${by.toFixed(1)}`;
+    // Same-column vertical edge: sweep smoothly along the right outer edge instead of cutting through labels
+    if (Math.abs(dx) < 70) {
+      const x1 = ax + aBox.w / 2 + 2;
+      const x2 = bx + bBox.w / 2 + 4;
+      const span = Math.abs(dy);
+      const bulge = Math.min(82, Math.max(26, span * 0.22));
+      const cx = Math.max(x1, x2) + bulge;
+      return `M ${x1.toFixed(1)} ${ay.toFixed(1)} C ${cx.toFixed(1)} ${ay.toFixed(1)}, ${cx.toFixed(1)} ${by.toFixed(1)}, ${x2.toFixed(1)} ${by.toFixed(1)}`;
+    }
+    // Cross-column edge: anchor at left/right mid-ports with calm horizontal S-curve (Linear/Figma style)
+    const dir = dx > 0 ? 1 : -1;
+    const x1 = ax + dir * (aBox.w / 2 + 2);
+    const x2 = bx - dir * (bBox.w / 2 + 5);
+    const horiz = Math.abs(x2 - x1);
+    const cp = Math.max(36, Math.min(140, horiz * 0.44));
+    const c1x = x1 + dir * cp;
+    const c2x = x2 - dir * cp;
+    return `M ${x1.toFixed(1)} ${ay.toFixed(1)} C ${c1x.toFixed(1)} ${ay.toFixed(1)}, ${c2x.toFixed(1)} ${by.toFixed(1)}, ${x2.toFixed(1)} ${by.toFixed(1)}`;
+  }
+
+  function renderLaneGuidesHtml(minY, maxY) {
+    return activeLaneGuides.map((l) => {
+      const lbl = l[state.lang] || l.id;
+      const cntTxt = l.count != null ? ` ${l.count}` : '';
+      const pw = Math.max(96, (lbl.length + cntTxt.length) * 7.8 + 28);
+      const hy = Math.round(minY - 24);
+      const bandX = l.x - (l.bandW || 240) / 2;
+      const bandTop = hy - 16;
+      const bandH = Math.max(120, Math.round(maxY - bandTop + 16));
+      return `<rect class="lane-band" x="${bandX.toFixed(1)}" y="${bandTop}" width="${(l.bandW || 240).toFixed(1)}" height="${bandH}" rx="12" />` +
+        `<rect class="region-guide-pill" x="${(l.x - pw / 2).toFixed(1)}" y="${hy - 11}" width="${pw.toFixed(1)}" height="22" rx="6" />` +
+        `<text class="region-guide-lbl" x="${l.x.toFixed(1)}" y="${hy + 4}" text-anchor="middle">${esc(lbl)}<tspan class="region-guide-cnt">${esc(cntTxt)}</tspan></text>`;
+    }).join('');
+  }
+
   function renderPillNodeInner(n, box) {
     const hw = box.w / 2, hh = box.h / 2, col = n.stale ? 'var(--stale)' : typeColor(n.type);
-    const fill = n.type === 'flow' ? '#14172a' : n.type === 'schema' ? '#10191f' : n.type === 'pipeline' ? '#101a16' : n.type === 'infra' ? '#1a1710' : '#131419';
-    const stroke = n.stale ? 'var(--stale)' : n.type === 'flow' ? 'rgba(165,180,252,0.52)' : n.type === 'schema' ? 'rgba(103,232,249,0.45)' : n.type === 'pipeline' ? 'rgba(110,231,183,0.45)' : n.type === 'infra' ? 'rgba(252,211,77,0.45)' : 'rgba(255,255,255,0.16)';
-    const dash = n.stale ? 'stroke-dasharray="4 3"' : (n.type === 'schema' || n.type === 'pipeline' || n.type === 'infra') ? 'stroke-dasharray="4 2.5"' : '';
+    const isSkel = n.generatedBy === 'bootstrap';
+    const fill = isSkel ? '#0d0e13' : n.type === 'flow' ? '#15182e' : n.type === 'schema' ? '#101a21' : n.type === 'pipeline' ? '#101b17' : n.type === 'infra' ? '#1c1810' : '#15171e';
+    const stroke = n.stale ? 'var(--stale)'
+      : isSkel ? 'rgba(255,255,255,0.11)'
+      : n.type === 'flow' ? 'rgba(165,180,252,0.58)'
+      : n.type === 'schema' ? 'rgba(103,232,249,0.48)'
+      : n.type === 'pipeline' ? 'rgba(110,231,183,0.48)'
+      : n.type === 'infra' ? 'rgba(252,211,77,0.48)'
+      : 'rgba(255,255,255,0.22)';
+    const dash = n.stale ? 'stroke-dasharray="4 3"' : isSkel ? 'stroke-dasharray="3 3"' : (n.type === 'schema' || n.type === 'pipeline' || n.type === 'infra') ? 'stroke-dasharray="4 2.5"' : '';
     const gx = hw - 13;
     const glyph = n.type === 'flow' ? `<path d="M ${gx} -4 L ${gx + 4} 0 L ${gx} 4 L ${gx - 4} 0 Z" fill="none" stroke="${col}" stroke-width="1.2" opacity="0.72" />`
       : n.type === 'schema' ? `<g transform="translate(${gx - 5},-5)" fill="none" stroke="${col}" stroke-width="1.15" opacity="0.75"><ellipse cx="5" cy="2.2" rx="4" ry="1.6"/><path d="M1 2.2v5.4c0 .9 1.8 1.6 4 1.6s4-.7 4-1.6V2.2"/></g>`
@@ -711,9 +783,12 @@
     const lblHtml = box.lines.length === 1
       ? `<text class="obs-lbl" x="${tx}" y="4">${esc(box.lines[0])}</text>`
       : `<text class="obs-lbl" x="${tx}" y="-3">${esc(box.lines[0])}</text><text class="obs-lbl" x="${tx}" y="11">${esc(box.lines[1])}</text>`;
+    const dotHtml = isSkel
+      ? `<circle cx="${(-hw + 12).toFixed(1)}" cy="0" r="3" fill="none" stroke="${col}" stroke-width="1.3" opacity="0.7" />`
+      : `<circle cx="${(-hw + 12).toFixed(1)}" cy="0" r="3.4" fill="${col}" />`;
     return `<rect class="obs-ring-sel" x="${(-hw - 3).toFixed(1)}" y="${(-hh - 3).toFixed(1)}" width="${box.w + 6}" height="${box.h + 6}" rx="${box.rx + 2}" />` +
-      `<rect class="obs-core" x="${(-hw).toFixed(1)}" y="${(-hh).toFixed(1)}" width="${box.w}" height="${box.h}" rx="${box.rx}" fill="${fill}" stroke="${stroke}" stroke-width="${n.type === 'flow' ? '1.35' : '1.15'}" ${dash} />` +
-      `<circle cx="${(-hw + 12).toFixed(1)}" cy="0" r="3.4" fill="${col}" />${lblHtml}${glyph}`;
+      `<rect class="obs-core" x="${(-hw).toFixed(1)}" y="${(-hh).toFixed(1)}" width="${box.w}" height="${box.h}" rx="${box.rx}" fill="${fill}" stroke="${stroke}" stroke-width="${n.type === 'flow' ? '1.35' : isSkel ? '1' : '1.2'}" ${dash} />` +
+      `${dotHtml}${lblHtml}${glyph}`;
   }
 
   function renderStage(refit = false) {
@@ -739,8 +814,11 @@
     const visNodes = visibleGraphNodes();
     const visIds = new Set(visNodes.map((n) => n.id));
     const visEdges = edgeList.filter((e) => visIds.has(e.source) && visIds.has(e.target));
-    const staleTotal = (DATA.nodes || []).filter((n) => n.type !== 'architecture' && n.stale).length;
-    const selId = state.selectedId;
+    const allMapNodes = (DATA.nodes || []).filter((n) => n.type !== 'architecture');
+    const staleTotal = allMapNodes.filter((n) => n.stale).length;
+    const aiTotal = allMapNodes.filter((n) => n.generatedBy !== 'bootstrap').length;
+    const skelTotal = allMapNodes.length - aiTotal;
+    const selId = state.selectedId && visIds.has(state.selectedId) ? state.selectedId : null;
     const selEdge = state.selectedEdgeKey ? visEdges.find((e) => e.key === state.selectedEdgeKey) : null;
     const inN = new Set(), outN = new Set();
     if (selEdge) { inN.add(selEdge.source); outN.add(selEdge.target); }
@@ -751,17 +829,19 @@
     let minY = 60, maxY = 520;
     if (visNodes.length) {
       const ys = visNodes.map((n) => obsPos.get(n.id)?.y ?? 200);
-      minY = Math.min(...ys) - 46;
-      maxY = Math.max(...ys) + 52;
+      minY = Math.min(...ys) - 42;
+      maxY = Math.max(...ys) + 46;
     }
 
     const subbarHtml = staleTotal > 0
       ? `<div class="subbar"><div class="subbar-g"><button class="chip ${state.statusFilter === 'all' ? 'active' : ''}" data-sf="all">${esc(t('filterAll'))} (${visNodes.length})</button><button class="chip stale-chip ${state.statusFilter === 'stale' ? 'active' : ''}" data-sf="stale">${esc(t('filterStale'))} (${staleTotal})</button></div></div>`
       : '';
-    const allMapNodes = (DATA.nodes || []).filter((n) => n.type !== 'architecture');
     const legendTypes = ['flow', 'module', 'schema', 'infra', 'pipeline', 'concept']
       .map((tp) => ({ tp, cnt: allMapNodes.filter((n) => n.type === tp).length }))
       .filter((x) => x.cnt > 0);
+    const aiToggleHtml = aiTotal > 0 && skelTotal > 0
+      ? `<span class="leg-sep"></span><button class="leg-btn leg-ai-btn${state.aiOnly ? ' active' : ''}" id="aiOnlyToggle" title="${esc(t('filterAiOnly'))}"><span>${esc(t('filterAiOnly'))}</span><span class="leg-cnt">${aiTotal}</span></button>`
+      : '';
 
     stage.innerHTML =
       subbarHtml +
@@ -770,35 +850,32 @@
           ? `<div class="canvas-legend">${legendTypes.map(({ tp, cnt }) => {
               const on = state.enabledTypes.has(tp);
               return `<button class="leg-btn${on ? '' : ' off'}" data-tt="${tp}" title="${esc(typeLabel(tp))}"><span class="legend-dot" style="background:${on ? typeColor(tp) : 'transparent'};border:1.5px solid ${typeColor(tp)}"></span><span>${esc(typeLabel(tp))}</span><span class="leg-cnt">${cnt}</span></button>`;
-            }).join('')}${staleTotal > 0 ? `<span class="leg-item"><span class="leg-stale"></span>${esc(t('filterStale'))}</span>` : ''}</div>`
+            }).join('')}${aiToggleHtml}${staleTotal > 0 ? `<span class="leg-item"><span class="leg-stale"></span>${esc(t('filterStale'))}</span>` : ''}</div>`
           : '') +
         '<svg class="onto-svg" id="ontoSvg"><defs>' +
-          '<marker id="arrBase" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="5" markerHeight="5" orient="auto"><path d="M 0 1 L 7 4 L 0 7 z" fill="rgba(212,212,216,0.42)" /></marker>' +
-          '<marker id="arrIn" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="5.8" markerHeight="5.8" orient="auto"><path d="M 0 1 L 7 4 L 0 7 z" fill="#93c5fd" /></marker>' +
-          '<marker id="arrOut" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="5.8" markerHeight="5.8" orient="auto"><path d="M 0 1 L 7 4 L 0 7 z" fill="#f4f4f5" /></marker>' +
+          '<marker id="arrIn" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="5.6" markerHeight="5.6" orient="auto"><path d="M 0 1 L 7 4 L 0 7 z" fill="#93c5fd" /></marker>' +
+          '<marker id="arrOut" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="5.6" markerHeight="5.6" orient="auto"><path d="M 0 1 L 7 4 L 0 7 z" fill="#f4f4f5" /></marker>' +
         `</defs><g id="ontoWorld" transform="translate(${cam.x},${cam.y}) scale(${cam.scale})">` +
-          `<g id="guidesLayer">${activeLaneGuides.map((l) => {
-            const lbl = l[state.lang] || l.id, pw = Math.max(96, lbl.length * 8.4 + 26), hy = Math.round(minY - 22);
-            return `<line class="region-guide-line" x1="${l.x}" y1="${hy + 12}" x2="${l.x}" y2="${Math.round(maxY)}" /><rect class="region-guide-pill" x="${(l.x - pw / 2).toFixed(1)}" y="${hy - 11}" width="${pw.toFixed(1)}" height="22" rx="6" /><text class="region-guide-lbl" x="${l.x}" y="${hy + 4}" text-anchor="middle">${esc(lbl)}</text>`;
-          }).join('')}</g>` +
+          `<g id="guidesLayer">${renderLaneGuidesHtml(minY, maxY)}</g>` +
           `<g id="edgesLayer">${visEdges.map((e) => {
             const a = obsPos.get(e.source), b = obsPos.get(e.target);
             if (!a || !b) return '';
-            const seg = rectEdgeLine(a.x, a.y, measureNodeBox(nodeById.get(e.source)), b.x, b.y, measureNodeBox(nodeById.get(e.target)));
-            let cls = '', marker = 'marker-end="url(#arrBase)"';
+            const d = edgeBezierPath(a.x, a.y, measureNodeBox(nodeById.get(e.source)), b.x, b.y, measureNodeBox(nodeById.get(e.target)));
+            let cls = '', marker = '';
             if (selEdge) { cls = e.key === selEdge.key ? 'hi-edge-sel' : 'dim'; marker = e.key === selEdge.key ? 'marker-end="url(#arrOut)"' : ''; }
             else if (selId) {
               if (e.target === selId) { cls = 'hi-in'; marker = 'marker-end="url(#arrIn)"'; }
               else if (e.source === selId) { cls = 'hi-out'; marker = 'marker-end="url(#arrOut)"'; }
-              else { cls = 'dim'; marker = ''; }
+              else { cls = 'dim'; }
             }
-            return `<g class="obs-edge-g" data-ekey="${esc(e.key)}" data-src="${esc(e.source)}" data-tgt="${esc(e.target)}" data-contract="${esc(e.contract)}"><line class="obs-edge-hit" x1="${seg.x1.toFixed(1)}" y1="${seg.y1.toFixed(1)}" x2="${seg.x2.toFixed(1)}" y2="${seg.y2.toFixed(1)}" /><line class="obs-edge ${cls}" x1="${seg.x1.toFixed(1)}" y1="${seg.y1.toFixed(1)}" x2="${seg.x2.toFixed(1)}" y2="${seg.y2.toFixed(1)}" ${marker} /></g>`;
+            return `<g class="obs-edge-g" data-ekey="${esc(e.key)}" data-src="${esc(e.source)}" data-tgt="${esc(e.target)}" data-contract="${esc(e.contract)}"><path class="obs-edge-hit" d="${d}" /><path class="obs-edge ${cls}" d="${d}" ${marker} /></g>`;
           }).join('')}</g>` +
           `<g id="nodesLayer">${visNodes.map((n) => {
             const p = obsPos.get(n.id);
             if (!p) return '';
             const box = measureNodeBox(n), isSel = n.id === selId, isNbr = inN.has(n.id) || outN.has(n.id), isDim = Boolean(selId || selEdge) && !isSel && !isNbr;
-            return `<g class="obs-node ${n.status === 'verified' ? 'verified ' : ''}${isSel ? 'selected ' : ''}${isNbr ? 'neighbor ' : ''}${isDim ? 'dim' : ''}" data-nid="${esc(n.id)}" transform="translate(${p.x.toFixed(1)},${p.y.toFixed(1)})">${renderPillNodeInner(n, box)}</g>`;
+            const isSkel = n.generatedBy === 'bootstrap';
+            return `<g class="obs-node ${isSkel ? 'skeleton ' : ''}${n.status === 'verified' ? 'verified ' : ''}${isSel ? 'selected ' : ''}${isNbr ? 'neighbor ' : ''}${isDim ? 'dim' : ''}" data-nid="${esc(n.id)}" transform="translate(${p.x.toFixed(1)},${p.y.toFixed(1)})">${renderPillNodeInner(n, box)}</g>`;
           }).join('')}</g>` +
         '</g></svg><div class="edge-tip" id="edgeTip"></div>' +
         `<div class="canvas-hud"><button class="hud-btn" id="zOut">−</button><span class="hud-btn" id="zPct" style="cursor:default;font-family:var(--font-mono)">${Math.round(cam.scale * 100)}%</span><button class="hud-btn" id="zIn">+</button><span class="hud-sep"></span><button class="hud-btn" id="fitB" title="${esc(t('fitTitle'))}">${esc(t('fit'))}</button><span class="hud-sep"></span><button class="hud-btn" id="spOut" title="${esc(t('spreadDown'))}"${state.spread <= 1.0 ? ' disabled' : ''}>−</button><button class="hud-btn" id="spVal" title="${esc(t('spreadReset'))}" style="font-family:var(--font-mono)">${esc(t('spreadLabel'))} ${state.spread.toFixed(2).replace(/\.?0+$/, '')}x</button><button class="hud-btn" id="spIn" title="${esc(t('spreadUp'))}"${state.spread >= 2.6 ? ' disabled' : ''}>+</button></div>` +
@@ -811,6 +888,11 @@
       else state.enabledTypes.add(tp);
       renderStage(true);
     }));
+    document.getElementById('aiOnlyToggle')?.addEventListener('click', () => {
+      state.aiOnly = !state.aiOnly;
+      state.hoveredId = null;
+      renderStage(true);
+    });
     bindCanvasInteractions(false);
     if (refit) fitCanvasToWorld(false);
   }
@@ -818,27 +900,33 @@
   function updateHighlightInPlace() {
     const svg = document.getElementById('ontoSvg');
     if (!svg || state.view !== 'ontology') return;
-    const selId = state.selectedId, selKey = state.selectedEdgeKey, inN = new Set(), outN = new Set();
+    const focusId = state.hoveredId || (state.selectedId && obsPos.has(state.selectedId) ? state.selectedId : null);
+    const selKey = state.hoveredId ? null : state.selectedEdgeKey;
+    const inN = new Set(), outN = new Set();
     svg.querySelectorAll('.obs-edge-g').forEach((g) => {
       const s = g.getAttribute('data-src'), tg = g.getAttribute('data-tgt'), k = g.getAttribute('data-ekey');
-      const line = g.querySelector('.obs-edge');
-      if (!line) return;
-      line.classList.remove('dim', 'hi-in', 'hi-out', 'hi-edge-sel');
-      line.removeAttribute('marker-end');
+      const path = g.querySelector('.obs-edge');
+      if (!path) return;
+      path.classList.remove('dim', 'hi-in', 'hi-out', 'hi-edge-sel');
+      path.removeAttribute('marker-end');
       if (selKey) {
-        if (k === selKey) { line.classList.add('hi-edge-sel'); line.setAttribute('marker-end', 'url(#arrOut)'); inN.add(s); outN.add(tg); }
-        else line.classList.add('dim');
-      } else if (selId && tg === selId) { line.classList.add('hi-in'); line.setAttribute('marker-end', 'url(#arrIn)'); inN.add(s); }
-      else if (selId && s === selId) { line.classList.add('hi-out'); line.setAttribute('marker-end', 'url(#arrOut)'); outN.add(tg); }
-      else if (selId) line.classList.add('dim');
-      else line.setAttribute('marker-end', 'url(#arrBase)');
+        if (k === selKey) { path.classList.add('hi-edge-sel'); path.setAttribute('marker-end', 'url(#arrOut)'); inN.add(s); outN.add(tg); }
+        else path.classList.add('dim');
+      } else if (focusId && tg === focusId) { path.classList.add('hi-in'); path.setAttribute('marker-end', 'url(#arrIn)'); inN.add(s); }
+      else if (focusId && s === focusId) { path.classList.add('hi-out'); path.setAttribute('marker-end', 'url(#arrOut)'); outN.add(tg); }
+      else if (focusId) path.classList.add('dim');
     });
-    const hasFocus = Boolean(selId || selKey);
+    const hasFocus = Boolean(focusId || selKey);
     svg.querySelectorAll('.obs-node').forEach((el) => {
-      const id = el.getAttribute('data-nid'), isSel = id === selId, isNbr = inN.has(id) || outN.has(id);
+      const id = el.getAttribute('data-nid');
+      const isSel = id === state.selectedId;
+      const isHov = id === state.hoveredId;
+      const isActive = id === focusId;
+      const isNbr = inN.has(id) || outN.has(id);
       el.classList.toggle('selected', isSel);
+      el.classList.toggle('hovered', isHov && !isSel);
       el.classList.toggle('neighbor', isNbr);
-      el.classList.toggle('dim', hasFocus && !isSel && !isNbr);
+      el.classList.toggle('dim', hasFocus && !isActive && !isNbr);
     });
   }
 
@@ -865,16 +953,11 @@
     let minY = 60, maxY = 520;
     if (visNodes.length) {
       const ys = visNodes.map((n) => obsPos.get(n.id)?.y ?? 200);
-      minY = Math.min(...ys) - 46;
-      maxY = Math.max(...ys) + 52;
+      minY = Math.min(...ys) - 42;
+      maxY = Math.max(...ys) + 46;
     }
     const guides = document.getElementById('guidesLayer');
-    if (guides) {
-      guides.innerHTML = activeLaneGuides.map((l) => {
-        const lbl = l[state.lang] || l.id, pw = Math.max(96, lbl.length * 8.4 + 26), hy = Math.round(minY - 22);
-        return `<line class="region-guide-line" x1="${l.x}" y1="${hy + 12}" x2="${l.x}" y2="${Math.round(maxY)}" /><rect class="region-guide-pill" x="${(l.x - pw / 2).toFixed(1)}" y="${hy - 11}" width="${pw.toFixed(1)}" height="22" rx="6" /><text class="region-guide-lbl" x="${l.x}" y="${hy + 4}" text-anchor="middle">${esc(lbl)}</text>`;
-      }).join('');
-    }
+    if (guides) guides.innerHTML = renderLaneGuidesHtml(minY, maxY);
     document.querySelectorAll('#nodesLayer .obs-node').forEach((el) => {
       const p = obsPos.get(el.getAttribute('data-nid'));
       if (p) el.setAttribute('transform', `translate(${p.x.toFixed(1)},${p.y.toFixed(1)})`);
@@ -883,11 +966,8 @@
       const s = g.getAttribute('data-src'), tg = g.getAttribute('data-tgt');
       const a = obsPos.get(s), b = obsPos.get(tg);
       if (!a || !b) return;
-      const seg = rectEdgeLine(a.x, a.y, measureNodeBox(nodeById.get(s)), b.x, b.y, measureNodeBox(nodeById.get(tg)));
-      g.querySelectorAll('line').forEach((ln) => {
-        ln.setAttribute('x1', seg.x1.toFixed(1)); ln.setAttribute('y1', seg.y1.toFixed(1));
-        ln.setAttribute('x2', seg.x2.toFixed(1)); ln.setAttribute('y2', seg.y2.toFixed(1));
-      });
+      const d = edgeBezierPath(a.x, a.y, measureNodeBox(nodeById.get(s)), b.x, b.y, measureNodeBox(nodeById.get(tg)));
+      g.querySelectorAll('path').forEach((pt) => pt.setAttribute('d', d));
     });
     const spVal = document.getElementById('spVal'), spOut = document.getElementById('spOut'), spIn = document.getElementById('spIn');
     if (spVal) spVal.textContent = `${t('spreadLabel')} ${state.spread.toFixed(2).replace(/\.?0+$/, '')}x`;
@@ -1336,6 +1416,12 @@
       if (p.x + hw > x1) x1 = p.x + hw;
       if (p.y + hh > y1) y1 = p.y + hh;
     }
+    if (state.view === 'ontology' && activeLaneGuides.length) {
+      y0 -= 54;
+      y1 += 24;
+      x0 -= 26;
+      x1 += 26;
+    }
     const bw = Math.max(220, x1 - x0 + 48), bh = Math.max(160, y1 - y0 + 48);
     const ts = Math.max(0.22, Math.min(1.35, Math.min(vp.availW / bw, vp.availH / bh)));
     const tx = vp.cx - ((x0 + x1) / 2) * ts;
@@ -1398,6 +1484,14 @@
           applyCamera();
         }
       }
+      if (!drag && !isFlow) {
+        const ng = e.target.closest('.obs-node');
+        const nextHover = ng ? ng.getAttribute('data-nid') : null;
+        if (nextHover !== state.hoveredId) {
+          state.hoveredId = nextHover;
+          updateHighlightInPlace();
+        }
+      }
       if (!drag && tip) {
         const eg = e.target.closest('.obs-edge-g'), line = eg?.querySelector('.obs-edge');
         if (eg && line && !line.classList.contains('dim')) {
@@ -1413,6 +1507,14 @@
       }
     });
 
+    wrap.addEventListener('pointerleave', () => {
+      if (tip) tip.classList.remove('show');
+      if (!isFlow && state.hoveredId) {
+        state.hoveredId = null;
+        updateHighlightInPlace();
+      }
+    });
+
     const endPtr = (e) => {
       if (!drag) return;
       const cur = drag; drag = null;
@@ -1420,13 +1522,15 @@
       try { wrap.releasePointerCapture(e.pointerId); } catch {}
       if (moved) return;
       if (cur.type === 'node') {
+        state.hoveredId = null;
         const now = Date.now();
         if (lastId === cur.id && now - lastAt < 320) { lastId = null; selectNode(cur.id, false); openDocsView(); }
         else { lastId = cur.id; lastAt = now; selectNode(cur.id, true); }
       } else if (cur.type === 'edge') {
+        state.hoveredId = null;
         selectEdge(cur.key, true);
       } else if (cur.type === 'canvas' && !isFlow && (state.selectedId || state.selectedEdgeKey)) {
-        pushSnapshot(); state.selectedId = null; state.selectedEdgeKey = null; syncUrlHash(true); updateHighlightInPlace(); renderChrome();
+        pushSnapshot(); state.selectedId = null; state.selectedEdgeKey = null; state.hoveredId = null; syncUrlHash(true); updateHighlightInPlace(); renderChrome();
       }
     };
     wrap.addEventListener('pointerup', endPtr);
