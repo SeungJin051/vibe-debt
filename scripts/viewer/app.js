@@ -67,7 +67,7 @@
       fit: '맞춤', fitTitle: '화면 맞춤 (F)', playTrace: '흐름 재생 (T)', stopTrace: '중지 (T)',
       spreadLabel: '간격', spreadDown: '노드 간격 좁히기', spreadUp: '노드 간격 넓히기', spreadReset: '기본 간격(1.0x)으로 복원',
       filterAll: '전체', filterStale: '코드 변경됨', expandDocs: '전체 문서', backToGraph: '이전으로 (Esc)',
-      hints: '노드/연결선 클릭 · ⌘B / ⌘⇧B 패널 · ⌘K 검색 · 1/2/3/Space 뷰 · Alt+←/→ 히스토리',
+      hints: '노드/연결선 클릭 · ⌘B 문서 패널 · ⌘K 검색 · 1/2/3/Space 뷰 · Alt+←/→ 히스토리',
       briefTitle: '핵심 브리핑', csTitle: '핵심 개념 · CS 지식', connSection: '연결 관계 상세 (Connection Contracts)',
       noConn: '아직 연결된 다른 노드가 없습니다.', edgeViewTitle: '연결 관계 계약 (Connection Contract)',
       edgeNoDetail: '이 연결에 대한 상세 계약 문장이 아직 노트에 적혀 있지 않습니다. vibedebt-map으로 Connection Contracts 표를 보강하면 여기 표시됩니다.',
@@ -84,7 +84,7 @@
       fit: 'Fit', fitTitle: 'Fit view (F)', playTrace: 'Play Trace (T)', stopTrace: 'Stop (T)',
       spreadLabel: 'Gap', spreadDown: 'Decrease node spacing', spreadUp: 'Increase node spacing', spreadReset: 'Reset node spacing (1.0x)',
       filterAll: 'All', filterStale: 'Stale', expandDocs: 'Full Docs', backToGraph: 'Back (Esc)',
-      hints: 'Click nodes or edges · ⌘B / ⌘⇧B Panes · ⌘K Search · 1/2/3/Space Views · Alt+←/→ History',
+      hints: 'Click nodes or edges · ⌘B Pane · ⌘K Search · 1/2/3/Space Views · Alt+←/→ History',
       briefTitle: 'Quick Briefing', csTitle: 'Core Concepts & CS Foundations', connSection: 'Connection Contracts (Incoming & Outgoing)',
       noConn: 'No linked nodes yet.', edgeViewTitle: 'Connection Contract',
       edgeNoDetail: 'No explicit contract sentence found for this edge yet. Enrich the note with a Connection Contracts table via vibedebt-map.',
@@ -110,7 +110,6 @@
     activeFlowId: null,
     enabledTypes: new Set(['flow', 'module', 'schema', 'infra', 'pipeline']),
     statusFilter: 'all',
-    railCollapsed: false,
     inspCollapsed: false,
     bannerDismissed: false,
     listGroupBy: 'type',
@@ -620,15 +619,13 @@
     ).join('')}</div></div>`;
   }
 
-  /* Chrome: Topbar, Breadcrumbs, Left Rail, Statusbar */
+  /* Chrome: Topbar, Breadcrumbs, Statusbar */
   function renderChrome() {
-    document.getElementById('toggleRailBtn').innerHTML = ic('sidebarL');
     document.getElementById('toggleInspBtn').innerHTML = ic('sidebarR');
     document.getElementById('histBackBtn').innerHTML = ic('arrowL', 'ic-sm');
     document.getElementById('histFwdBtn').innerHTML = ic('arrowR', 'ic-sm');
     document.getElementById('cmdIcon').innerHTML = ic('search', 'ic-sm');
     document.getElementById('bannerIcon').innerHTML = ic('alert', 'ic-sm', 'var(--stale)');
-    document.getElementById('toggleRailBtn').classList.toggle('active', !state.railCollapsed);
     document.getElementById('toggleInspBtn').classList.toggle('active', !state.inspCollapsed);
     document.getElementById('histBackBtn').disabled = state.backStack.length === 0;
     document.getElementById('histFwdBtn').disabled = state.fwdStack.length === 0;
@@ -636,7 +633,8 @@
     document.getElementById('cmdLabel').textContent = t('searchPlaceholder');
     document.getElementById('cmdInput').placeholder = t('searchPlaceholder');
 
-    const crumbs = [`<button class="crumb-btn" id="crumbRepo">${esc(DATA.repoSlug || 'atlas')}</button>`];
+    const archTitle = archNode ? (state.lang === 'ko' ? '아키텍처 개요 보기' : 'Open Architecture Overview') : '';
+    const crumbs = [`<button class="crumb-btn" id="crumbRepo" title="${esc(archTitle)}">${esc(DATA.repoSlug || 'atlas')}</button>`];
     const sel = nodeById.get(state.selectedId);
     const selEdge = state.selectedEdgeKey ? edgeList.find((e) => e.key === state.selectedEdgeKey) : null;
     if (selEdge) {
@@ -646,7 +644,15 @@
       crumbs.push('<span class="brand-sep">/</span>', `<span class="crumb-cur">${esc(sel.title)}</span>`);
     }
     document.getElementById('crumbBar').innerHTML = crumbs.join('');
-    document.getElementById('crumbRepo')?.addEventListener('click', () => { state.selectedEdgeKey = null; switchView('ontology'); fitCanvasToWorld(false); });
+    document.getElementById('crumbRepo')?.addEventListener('click', () => {
+      state.selectedEdgeKey = null;
+      if (archNode) {
+        state.inspCollapsed = false;
+        selectNode(archNode.id, true, { animate: false });
+      }
+      if (state.view !== 'ontology') switchView('ontology');
+      fitCanvasToWorld(false, true);
+    });
 
     document.querySelectorAll('.seg-btn').forEach((b) => b.classList.toggle('active', b.getAttribute('data-view') === state.view));
     const lp = document.getElementById('livePill');
@@ -662,50 +668,10 @@
       banner.classList.add('hidden');
     }
 
-    document.getElementById('leftRail').classList.toggle('collapsed', state.railCollapsed);
     const hideInsp = state.inspCollapsed || state.view === 'docs';
     document.getElementById('inspector').classList.toggle('collapsed', hideInsp);
     document.getElementById('splitter')?.classList.toggle('hidden', hideInsp);
-    renderLeftRail();
     renderStatusbar();
-  }
-
-  function renderLeftRail() {
-    const allNodes = (DATA.nodes || []).filter((n) => n.type !== 'architecture');
-    const staleCount = allNodes.filter((n) => n.stale).length;
-    const flows = allNodes.filter((n) => n.type === 'flow');
-    const typeKeys = ['flow', 'module', 'schema', 'infra', 'pipeline', 'concept'];
-
-    const rail = document.getElementById('railScroll');
-    rail.innerHTML = [
-      `<div><div class="rail-label"><span>${esc(t('views'))}</span><span class="rail-meta" style="text-transform:uppercase">${esc(currentProfile())}</span></div>` +
-        `<button class="rail-item ${state.view === 'ontology' ? 'active' : ''}" data-rv="ontology"><span class="rail-item-l">${ic('graph', 'ic', 'var(--ink-3)')}<span class="rail-title">${esc(t('allObjects'))}</span></span><span class="rail-meta">${allNodes.length}</span></button>` +
-        `<button class="rail-item ${state.view === 'matrix' ? 'active' : ''}" data-rv="matrix"><span class="rail-item-l">${ic('matrix', 'ic', 'var(--ink-3)')}<span class="rail-title">${esc(t('matrix'))}</span></span></button>` +
-        (archNode ? `<button class="rail-item ${state.selectedId === archNode.id ? 'active' : ''}" data-sel-arch="1"><span class="rail-item-l">${ic('arch', 'ic', 'var(--ink-3)')}<span class="rail-title">${esc(archNode.title)}</span></span></button>` : '') +
-      '</div>',
-      flows.length
-        ? `<div><div class="rail-label"><span>${esc(t('flows'))}</span><span class="rail-meta">${flows.length}</span></div>${flows.map((f) => `<button class="rail-item ${state.view === 'flow' && state.activeFlowId === f.id ? 'active' : ''}" data-rf="${esc(f.id)}"><span class="rail-item-l"><span class="legend-dot" style="background:${f.stale ? 'var(--stale)' : typeColor('flow')}"></span><span class="rail-title">${esc(f.title.replace(/^Flow:\s*/i, ''))}</span></span></button>`).join('')}</div>`
-        : '',
-      `<div><div class="rail-label"><span>${esc(t('types'))}</span></div>${typeKeys.map((tp) => {
-        const cnt = allNodes.filter((n) => n.type === tp).length;
-        if (!cnt) return '';
-        const on = state.enabledTypes.has(tp);
-        return `<button class="rail-item" data-tt="${tp}" style="opacity:${on ? 1 : 0.42}"><span class="rail-item-l"><span class="legend-dot" style="background:${on ? typeColor(tp) : 'transparent'};border:1.5px solid ${typeColor(tp)}"></span><span class="rail-title">${esc(typeLabel(tp))}</span></span><span class="rail-meta">${cnt}</span></button>`;
-      }).join('')}</div>`,
-    ].join('');
-
-    rail.querySelectorAll('[data-rv]').forEach((b) => b.addEventListener('click', () => switchView(b.getAttribute('data-rv'))));
-    rail.querySelector('[data-sel-arch]')?.addEventListener('click', () => { if (archNode) selectNode(archNode.id, true); });
-    rail.querySelectorAll('[data-rf]').forEach((b) => b.addEventListener('click', () => { state.activeFlowId = b.getAttribute('data-rf'); selectNode(state.activeFlowId, true); switchView('flow'); }));
-    rail.querySelectorAll('[data-tt]').forEach((b) => b.addEventListener('click', () => {
-      const tp = b.getAttribute('data-tt');
-      state.enabledTypes.has(tp) ? state.enabledTypes.delete(tp) : state.enabledTypes.add(tp);
-      renderChrome(); renderStage(true);
-    }));
-
-    document.getElementById('railFooter').innerHTML =
-      `<div style="display:flex;justify-content:space-between;align-items:center"><span>${esc(t('atlasSummary'))}</span><span style="font-family:var(--font-mono);color:var(--ink-2)">${allNodes.length} nodes · ${edgeList.length} edges</span></div>` +
-      (staleCount > 0 ? `<div style="font-size:11px;color:var(--stale)">${staleCount} ${esc(t('filterStale'))}</div>` : '');
   }
 
   function renderStatusbar() {
@@ -792,13 +758,19 @@
     const subbarHtml = staleTotal > 0
       ? `<div class="subbar"><div class="subbar-g"><button class="chip ${state.statusFilter === 'all' ? 'active' : ''}" data-sf="all">${esc(t('filterAll'))} (${visNodes.length})</button><button class="chip stale-chip ${state.statusFilter === 'stale' ? 'active' : ''}" data-sf="stale">${esc(t('filterStale'))} (${staleTotal})</button></div></div>`
       : '';
-    const legendTypes = ['flow', 'module', 'schema', 'infra', 'pipeline', 'concept'].filter((tp) => visNodes.some((n) => n.type === tp));
+    const allMapNodes = (DATA.nodes || []).filter((n) => n.type !== 'architecture');
+    const legendTypes = ['flow', 'module', 'schema', 'infra', 'pipeline', 'concept']
+      .map((tp) => ({ tp, cnt: allMapNodes.filter((n) => n.type === tp).length }))
+      .filter((x) => x.cnt > 0);
 
     stage.innerHTML =
       subbarHtml +
       '<div class="canvas-wrap" id="canvasWrap">' +
         (legendTypes.length || staleTotal > 0
-          ? `<div class="canvas-legend">${legendTypes.map((tp) => `<span class="leg-item"><span class="legend-dot" style="background:${typeColor(tp)}"></span>${esc(typeLabel(tp))}</span>`).join('')}${staleTotal > 0 ? `<span class="leg-item"><span class="leg-stale"></span>${esc(t('filterStale'))}</span>` : ''}</div>`
+          ? `<div class="canvas-legend">${legendTypes.map(({ tp, cnt }) => {
+              const on = state.enabledTypes.has(tp);
+              return `<button class="leg-btn${on ? '' : ' off'}" data-tt="${tp}" title="${esc(typeLabel(tp))}"><span class="legend-dot" style="background:${on ? typeColor(tp) : 'transparent'};border:1.5px solid ${typeColor(tp)}"></span><span>${esc(typeLabel(tp))}</span><span class="leg-cnt">${cnt}</span></button>`;
+            }).join('')}${staleTotal > 0 ? `<span class="leg-item"><span class="leg-stale"></span>${esc(t('filterStale'))}</span>` : ''}</div>`
           : '') +
         '<svg class="onto-svg" id="ontoSvg"><defs>' +
           '<marker id="arrBase" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="5" markerHeight="5" orient="auto"><path d="M 0 1 L 7 4 L 0 7 z" fill="rgba(212,212,216,0.42)" /></marker>' +
@@ -833,6 +805,12 @@
       '</div>';
 
     stage.querySelectorAll('[data-sf]').forEach((b) => b.addEventListener('click', () => { state.statusFilter = b.getAttribute('data-sf'); renderStage(true); }));
+    stage.querySelectorAll('[data-tt]').forEach((b) => b.addEventListener('click', () => {
+      const tp = b.getAttribute('data-tt');
+      if (state.enabledTypes.has(tp) && state.enabledTypes.size > 1) state.enabledTypes.delete(tp);
+      else state.enabledTypes.add(tp);
+      renderStage(true);
+    }));
     bindCanvasInteractions(false);
     if (refit) fitCanvasToWorld(false);
   }
@@ -939,7 +917,7 @@
       }).join('')}</g></g></svg><div class="edge-tip" id="edgeTip"></div><div class="trace-bar" id="traceBar"></div>` +
       `<div class="canvas-hud"><button class="hud-btn" id="zOut">−</button><span class="hud-btn" id="zPct" style="cursor:default;font-family:var(--font-mono)">${Math.round(cam.scale * 100)}%</span><button class="hud-btn" id="zIn">+</button><span class="hud-sep"></span><button class="hud-btn" id="fitB" title="${esc(t('fitTitle'))}">${esc(t('fit'))}</button></div></div>`;
 
-    stage.querySelectorAll('[data-pf]').forEach((b) => b.addEventListener('click', () => { stopTrace(); state.activeFlowId = b.getAttribute('data-pf'); selectNode(state.activeFlowId, true, { animate: false }); renderStage(true); renderLeftRail(); }));
+    stage.querySelectorAll('[data-pf]').forEach((b) => b.addEventListener('click', () => { stopTrace(); state.activeFlowId = b.getAttribute('data-pf'); selectNode(state.activeFlowId, true, { animate: false }); renderStage(true); }));
     document.getElementById('traceBtn')?.addEventListener('click', toggleFlowTrace);
     bindCanvasInteractions(true);
     if (refit) fitCanvasToWorld(false, false);
@@ -1186,13 +1164,11 @@
     const r = wrap.getBoundingClientRect();
     if (r.width < 10 || r.height < 10) return null;
 
-    // Account for left sidebar & right reading pane so focused flows never hide behind either side panel.
-    const rail = document.getElementById('leftRail');
+    // Account for right reading pane so focused flows never hide behind it.
     const insp = document.getElementById('inspector');
-    const railR = rail && !rail.classList.contains('collapsed') ? rail.getBoundingClientRect() : null;
     const inspR = insp && !insp.classList.contains('collapsed') ? insp.getBoundingClientRect() : null;
 
-    const visLeft = Math.max(0, (railR ? railR.right : 0) - r.left);
+    const visLeft = 0;
     const visRight = Math.min(r.width, (inspR && inspR.width > 1 ? inspR.left : window.innerWidth) - r.left);
     const rawW = Math.max(120, visRight - visLeft);
     const padX = Math.min(44, Math.max(24, rawW * 0.05));
@@ -1588,7 +1564,6 @@
   }
 
   /* Global Wiring */
-  document.getElementById('toggleRailBtn').addEventListener('click', () => { state.railCollapsed = !state.railCollapsed; renderChrome(); refocusAfterLayoutChange(true); });
   document.getElementById('toggleInspBtn').addEventListener('click', () => { state.inspCollapsed = !state.inspCollapsed; renderChrome(); refocusAfterLayoutChange(true); });
   document.getElementById('histBackBtn').addEventListener('click', goBack);
   document.getElementById('histFwdBtn').addEventListener('click', goForward);
@@ -1748,8 +1723,7 @@
     if (mod && (e.key.toLowerCase() === 'k' || e.code === 'KeyK')) { e.preventDefault(); state.cmdOpen ? closeCmd() : openCmd(); return; }
     if (mod && (e.key.toLowerCase() === 'b' || e.code === 'KeyB')) {
       e.preventDefault();
-      if (e.shiftKey) state.inspCollapsed = !state.inspCollapsed;
-      else state.railCollapsed = !state.railCollapsed;
+      state.inspCollapsed = !state.inspCollapsed;
       renderChrome();
       refocusAfterLayoutChange(true);
       return;
@@ -1776,7 +1750,6 @@
       else if (state.traceTimer) stopTrace();
       else { state.selectedId = null; state.selectedEdgeKey = null; updateHighlightInPlace(); renderChrome(); }
     }
-    else if (k === '[') { state.railCollapsed = !state.railCollapsed; renderChrome(); refocusAfterLayoutChange(true); }
     else if (k === ']') { state.inspCollapsed = !state.inspCollapsed; renderChrome(); refocusAfterLayoutChange(true); }
     else if (k === 'f') fitCanvasToWorld(Boolean(state.selectedId), true);
     else if (k === 't') toggleFlowTrace();

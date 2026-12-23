@@ -99,7 +99,6 @@ export function renderAtlasHtml(dataset) {
 <div class="app">
   <header class="topbar" id="topbar">
     <div class="tb-l">
-      <button class="tb-btn" id="toggleRailBtn" title="Toggle left sidebar (⌘B / [)"></button>
       <div class="nav-hist"><button class="hist-btn" id="histBackBtn" title="Back (Alt+←)" disabled></button><button class="hist-btn" id="histFwdBtn" title="Forward (Alt+→)" disabled></button></div>
       <div class="brand"><span>vibedebt</span><span class="brand-sep">/</span></div>
       <nav class="crumb-bar" id="crumbBar" aria-label="Breadcrumb"></nav>
@@ -116,7 +115,7 @@ export function renderAtlasHtml(dataset) {
       <span class="live-pill" id="livePill" style="display:none"><span class="live-dot"></span><span>Live</span></span>
       <button class="tb-btn cmd-btn" id="cmdBtn"><span style="display:inline-flex;align-items:center;gap:6px"><span id="cmdIcon"></span><span id="cmdLabel">${placeholder}</span></span><span class="kbd">⌘K</span></button>
       <button class="tb-btn" id="langBtn">${initialLang.toUpperCase()}</button>
-      <button class="tb-btn" id="toggleInspBtn" title="Toggle reading pane (⌘⇧B / ])"></button>
+      <button class="tb-btn" id="toggleInspBtn" title="Toggle reading pane (⌘B / ])"></button>
     </div>
   </header>
   <div class="stale-banner hidden" id="staleBanner">
@@ -124,7 +123,6 @@ export function renderAtlasHtml(dataset) {
     <div style="display:flex;align-items:center;gap:6px;flex-shrink:0"><button class="banner-btn" id="openDeskFromBanner"></button><button class="banner-x" id="dismissBanner">×</button></div>
   </div>
   <div class="workspace">
-    <aside class="left-rail" id="leftRail"><div class="rail-scroll" id="railScroll"></div><div class="rail-footer" id="railFooter"></div></aside>
     <main class="center-stage" id="centerStage"></main>
     <div class="splitter" id="splitter"></div>
     <aside class="inspector" id="inspector" aria-label="Read-only Architecture Reader"></aside>

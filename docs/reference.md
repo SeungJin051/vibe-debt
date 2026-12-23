@@ -66,14 +66,13 @@ vibedebt mcp --print-config cursor --write
 | Key | Action |
 |---|---|
 | `/` or `Cmd/Ctrl+K` | Command search & recent nodes |
-| `Cmd/Ctrl+B` or `[` | Toggle left sidebar |
-| `Cmd/Ctrl+Shift+B` or `]` | Toggle right reading pane |
+| `Cmd/Ctrl+B` or `]` | Toggle right reading pane |
 | `1` / `2` / `3` / `Space` | Switch views: Ontology / Flow / List / Full Docs |
 | `J` / `K` | Next / previous node |
-| `F` | Fit graph to canvas (and reset dragged layout) |
+| `F` | Fit graph to canvas |
 | `T` | Play / pause step-by-step execution flow trace |
 | `Alt+←` / `Alt+→` | Back / forward navigation history (also browser Back/Forward) |
-| `Esc` | Clear selection or close search |
+| `Esc` | Close code modal / search / clear selection |
 
 ---
 
