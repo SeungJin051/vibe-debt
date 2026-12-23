@@ -481,22 +481,40 @@
     const scheme = DATA.editorScheme || 'vscode';
     const cleanRoot = String(DATA.repoRoot || '').replace(/\\/g, '/').replace(/\/$/, '');
     const cleanRel = String(relFile || '').replace(/\\/g, '/').replace(/^\//, '');
-    const full = cleanRoot ? `${cleanRoot}/${cleanRel}` : cleanRel;
+    const rootBase = cleanRoot.split('/').pop();
+    const dedupRel = rootBase && cleanRel.startsWith(`${rootBase}/`) ? cleanRel.slice(rootBase.length + 1) : cleanRel;
+    const full = (cleanRoot ? `${cleanRoot}/${dedupRel}` : dedupRel).replace(/^\/+/, '');
     return `${scheme}://file/${encodeURI(full)}${line ? `:${line}` : ''}`;
   }
 
+  function codeRefHtml(file, line = '', endLine = '', label = '') {
+    const text = label || `${file}${line ? `:${line}${endLine && endLine !== line ? `-${endLine}` : ''}` : ''}`;
+    return `<a class="code-ref" data-file="${esc(file)}"${line ? ` data-line="${esc(line)}"` : ''}${endLine ? ` data-end-line="${esc(endLine)}"` : ''} href="${editorHref(file, line)}">${esc(text)}</a>`;
+  }
+
   function formatInline(raw) {
+    const slots = [];
+    const stash = (html) => { slots.push(html); return `\u0000S${slots.length - 1}\u0000`; };
     let s = esc(raw || '');
     s = s.replace(/`([^`]+)`/g, (_m, code) => {
-      const am = code.match(/^([A-Za-z0-9_./-]+\.[A-Za-z0-9]+):(\d+)$/);
-      return am ? `<a class="code-ref" href="${editorHref(am[1], am[2])}">${code}</a>` : `<code>${code}</code>`;
+      const am = code.match(/^([A-Za-z0-9_./-]+\.[A-Za-z0-9]+):(\d+)(?:-(\d+))?$/);
+      if (am) return stash(codeRefHtml(am[1], am[2], am[3] || '', code));
+      const fm = code.match(/^([A-Za-z0-9_.-]+\/[A-Za-z0-9_./-]+\.[A-Za-z0-9]{1,8})$/);
+      if (fm && !/^https?:\/\//i.test(code)) return stash(codeRefHtml(fm[1], '', '', code));
+      return stash(`<code>${code}</code>`);
+    });
+    // Also link bare file:line references (e.g., in Key Symbols tables written without backticks)
+    s = s.replace(/(^|[\s([,;])([A-Za-z0-9_./-]+\.[A-Za-z][A-Za-z0-9]{0,7}):(\d+)(?:-(\d+))?(?=$|[\s)\],;.:])/g, (_m, pre, file, ln, endLn) => {
+      if (/^https?$/i.test(file)) return _m;
+      return `${pre}${stash(codeRefHtml(file, ln, endLn || ''))}`;
     });
     s = s.replace(/\[\[([^\]|#]+)(?:#[^\]|]+)?(?:\|([^\]]+))?\]\]/g, (_m, target, alias) => {
       const id = keyLookup.get(target.trim().toLowerCase());
       const label = alias || target;
-      return id ? `<button class="wikilink-btn" data-jn="${esc(id)}">${label}</button>` : `<span class="pill">${label}</span>`;
+      return id ? stash(`<button class="wikilink-btn" data-jn="${esc(id)}">${label}</button>`) : stash(`<span class="pill">${label}</span>`);
     });
-    return s.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
+    s = s.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
+    return s.replace(/\u0000S(\d+)\u0000/g, (_m, idx) => slots[Number(idx)] || '');
   }
 
   function renderMarkdown(md) {
@@ -1039,7 +1057,7 @@
   function renderBriefingHtml(n) {
     const inEdges = n._inEdges || [], outEdges = n._outEdges || [];
     const filesHtml = (n.sourceFiles || []).length
-      ? `<div class="brief-files">${n.sourceFiles.map((f) => `<a class="code-ref" href="${editorHref(f)}">${esc(f)}</a>`).join('')}</div>`
+      ? `<div class="brief-files">${n.sourceFiles.map((f) => codeRefHtml(f)).join('')}</div>`
       : '';
     const csItems = collectNodeConcepts(n);
     const csHtml = csItems.length
@@ -1070,7 +1088,7 @@
       `<div class="insp-hdr"><div class="insp-top"><span style="font-family:var(--font-mono);font-size:12px;color:var(--ink-3)">${esc(t('edgeViewTitle'))}</span><button class="tb-btn" id="closeEdgeBtn" style="height:24px">Esc</button></div><h2 class="insp-title" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap"><span>${esc(src.title)}</span><span style="color:var(--ink-3)">→</span><span>${esc(tgt.title)}</span></h2></div>` +
       '<div class="read-prog"><div class="read-prog-fill" id="inspReadProg"></div></div>' +
       `<div class="insp-body"><div><div class="sec-title">${esc(state.lang === 'ko' ? '연결 설명 & 전달 계약' : 'Contract & Purpose')}</div><div class="contract-box">${formatInline(edge.contract || t('edgeNoDetail'))}</div></div>` +
-      (edge.anchor ? `<div><div class="sec-title">${esc(state.lang === 'ko' ? '호출 코드 위치' : 'Code Anchor')}</div><a class="code-ref" href="${editorHref(edge.anchor.split(':')[0], edge.anchor.split(':')[1])}">${esc(edge.anchor)}</a></div>` : '') +
+      (edge.anchor ? `<div><div class="sec-title">${esc(state.lang === 'ko' ? '호출 코드 위치' : 'Code Anchor')}</div>${codeRefHtml(edge.anchor.split(':')[0], edge.anchor.split(':')[1] || '', '', edge.anchor)}</div>` : '') +
       (edge.failure ? `<div><div class="sec-title">${esc(state.lang === 'ko' ? '실패 시 전파' : 'Failure Mode')}</div><div class="conn-fail" style="font-size:12.5px">${formatInline(edge.failure)}</div></div>` : '') +
       `<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">` +
         `<div class="conn-card"><div class="sec-title" style="margin-bottom:4px">CALLER</div><button class="conn-target" data-jn="${esc(src.id)}">${nodeDotHtml(src)}${esc(src.title)}</button><div class="conn-desc">${formatInline(src.summary)}</div></div>` +
@@ -1599,7 +1617,133 @@
     resizeTimer = setTimeout(() => refocusAfterLayoutChange(false), 60);
   });
 
+  /* Source Code Preview Modal (liveApi: fetches /api/file locally, 0 LLM tokens) */
+  let codeModalOpen = false;
+  let codeModalState = null;
+  const CODE_TOK_RE =
+    /(\/\/.*$|\/\*.*?\*\/|'(?:\\.|[^'\\])*'|"(?:\\.|[^"\\])*"|`(?:\\.|[^`\\])*`|\b(?:const|let|var|function|return|async|await|import|export|from|default|if|else|for|while|switch|case|break|continue|try|catch|finally|throw|new|class|extends|implements|interface|type|enum|def|fn|pub|struct|impl|package|func|go|defer|select|true|false|null|undefined|None|True|False)\b|\b\d+(?:\.\d+)?\b)/g;
+
+  function highlightCodeLine(rawLine) {
+    let out = '', last = 0, m;
+    CODE_TOK_RE.lastIndex = 0;
+    while ((m = CODE_TOK_RE.exec(rawLine)) !== null) {
+      if (m.index > last) out += esc(rawLine.slice(last, m.index));
+      const tok = m[0];
+      const cls = tok.startsWith('//') || tok.startsWith('/*')
+        ? 'tok-c'
+        : tok[0] === "'" || tok[0] === '"' || tok[0] === '`'
+          ? 'tok-s'
+          : /^\d/.test(tok)
+            ? 'tok-n'
+            : 'tok-k';
+      out += `<span class="${cls}">${esc(tok)}</span>`;
+      last = m.index + tok.length;
+    }
+    if (last < rawLine.length) out += esc(rawLine.slice(last));
+    return out || ' ';
+  }
+
+  function closeCodeModal() {
+    codeModalOpen = false;
+    document.getElementById('codeBackdrop')?.classList.remove('open');
+  }
+
+  async function openCodeModal(file, line = '', endLine = '', full = false) {
+    const bd = document.getElementById('codeBackdrop');
+    const pathEl = document.getElementById('codeModalPath');
+    const metaEl = document.getElementById('codeModalMeta');
+    const bodyEl = document.getElementById('codeModalBody');
+    const ideEl = document.getElementById('codeModalIde');
+    const copyEl = document.getElementById('codeModalCopy');
+    const fullEl = document.getElementById('codeModalFull');
+    if (!bd || !bodyEl) return;
+
+    codeModalOpen = true;
+    codeModalState = { file, line, endLine };
+    const isKo = state.lang === 'ko';
+    pathEl.textContent = `${file}${line ? `:${line}${endLine && endLine !== line ? `-${endLine}` : ''}` : ''}`;
+    metaEl.textContent = isKo ? '불러오는 중...' : 'Loading...';
+    ideEl.textContent = isKo ? 'IDE에서 열기' : 'Open in IDE';
+    ideEl.href = editorHref(file, line);
+    copyEl.textContent = t('copyBtn');
+    fullEl.style.display = 'none';
+    bodyEl.innerHTML = `<div class="code-modal-msg">${esc(isKo ? '로컬 파일을 읽고 있습니다...' : 'Reading local source file...')}</div>`;
+    bd.classList.add('open');
+
+    const selNode = nodeById.get(state.selectedId);
+    const hints = (selNode?.sourceFiles || []).join(',');
+    const qs = new URLSearchParams({ path: file });
+    if (line) qs.set('line', String(line));
+    if (endLine) qs.set('endLine', String(endLine));
+    if (hints) qs.set('hints', hints);
+    if (full) qs.set('full', '1');
+
+    try {
+      const res = await fetch(`/api/file?${qs.toString()}`, { cache: 'no-store' });
+      const data = await res.json();
+      if (!res.ok || !data.ok) {
+        metaEl.textContent = '';
+        bodyEl.innerHTML = `<div class="code-modal-msg">${esc(data.error || 'Could not load file.')}</div>`;
+        return;
+      }
+      const hiStart = data.line || 0;
+      const hiEnd = data.endLine && data.endLine >= hiStart ? data.endLine : hiStart;
+      pathEl.textContent = `${data.path}${hiStart ? `:${hiStart}${hiEnd > hiStart ? `-${hiEnd}` : ''}` : ''}`;
+      metaEl.textContent = data.truncated
+        ? `${data.startLine}–${data.sliceEnd} / ${data.totalLines} lines`
+        : `${data.totalLines} lines`;
+      ideEl.href = editorHref(data.path, hiStart || '');
+      codeModalState = { file: data.path, line: hiStart ? String(hiStart) : '', endLine: hiEnd ? String(hiEnd) : '' };
+      if (data.truncated) {
+        fullEl.textContent = isKo ? '전체 파일 보기' : 'Show full file';
+        fullEl.style.display = '';
+      } else {
+        fullEl.style.display = 'none';
+      }
+
+      const rows = String(data.content || '').split('\n').map((rawLine, idx) => {
+        const ln = (data.startLine || 1) + idx;
+        const isHi = hiStart > 0 && ln >= hiStart && ln <= hiEnd;
+        return `<div class="code-line${isHi ? ' hi' : ''}" data-cln="${ln}"><span class="code-ln">${ln}</span><span class="code-tx">${highlightCodeLine(rawLine)}</span></div>`;
+      }).join('');
+      bodyEl.innerHTML = `<div class="code-lines">${rows}</div>`;
+      if (hiStart > 0) {
+        const targetRow = bodyEl.querySelector(`[data-cln="${hiStart}"]`);
+        if (targetRow) requestAnimationFrame(() => targetRow.scrollIntoView({ block: 'center' }));
+      }
+    } catch (err) {
+      metaEl.textContent = '';
+      bodyEl.innerHTML = `<div class="code-modal-msg">${esc(err?.message || 'Failed to read file.')}</div>`;
+    }
+  }
+
+  document.getElementById('codeBackdrop')?.addEventListener('click', (e) => { if (e.target.id === 'codeBackdrop') closeCodeModal(); });
+  document.getElementById('codeModalClose')?.addEventListener('click', closeCodeModal);
+  document.getElementById('codeModalFull')?.addEventListener('click', () => {
+    if (codeModalState) openCodeModal(codeModalState.file, codeModalState.line, codeModalState.endLine, true);
+  });
+  document.getElementById('codeModalCopy')?.addEventListener('click', () => {
+    const txt = document.getElementById('codeModalPath')?.textContent || '';
+    if (!txt) return;
+    navigator.clipboard?.writeText(txt).catch(() => {});
+    const b = document.getElementById('codeModalCopy');
+    if (b) { b.textContent = t('copiedBtn'); setTimeout(() => { b.textContent = t('copyBtn'); }, 1200); }
+  });
+  document.addEventListener('click', (e) => {
+    const a = e.target instanceof Element ? e.target.closest('a.code-ref') : null;
+    if (!a || !DATA.liveApi) return;
+    if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+    const file = a.getAttribute('data-file');
+    if (!file) return;
+    e.preventDefault();
+    openCodeModal(file, a.getAttribute('data-line') || '', a.getAttribute('data-end-line') || '', false);
+  });
+
   window.addEventListener('keydown', (e) => {
+    if (codeModalOpen) {
+      if (e.key === 'Escape') { e.preventDefault(); closeCodeModal(); }
+      return;
+    }
     const mod = e.metaKey || e.ctrlKey;
     if (mod && (e.key.toLowerCase() === 'k' || e.code === 'KeyK')) { e.preventDefault(); state.cmdOpen ? closeCmd() : openCmd(); return; }
     if (mod && (e.key.toLowerCase() === 'b' || e.code === 'KeyB')) {

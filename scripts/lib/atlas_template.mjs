@@ -138,6 +138,20 @@ export function renderAtlasHtml(dataset) {
     <div class="cmd-foot"><span>↑↓ · Enter · Esc</span><span id="cmdCount"></span></div>
   </div>
 </div>
+<div class="code-backdrop" id="codeBackdrop">
+  <div class="code-modal" role="dialog" aria-modal="true" aria-label="Source Code Preview">
+    <div class="code-modal-hdr">
+      <div class="code-modal-title"><span id="codeModalPath"></span><span class="code-modal-meta" id="codeModalMeta"></span></div>
+      <div class="code-modal-actions">
+        <button class="tb-btn" id="codeModalFull" style="display:none"></button>
+        <button class="tb-btn" id="codeModalCopy"></button>
+        <a class="tb-btn" id="codeModalIde" style="text-decoration:none"></a>
+        <button class="tb-btn" id="codeModalClose">Esc</button>
+      </div>
+    </div>
+    <div class="code-modal-body" id="codeModalBody"></div>
+  </div>
+</div>
 <script id="atlas-data" type="application/json">${safeJson}</script>
 <script>
 ${COMPACT_JS}

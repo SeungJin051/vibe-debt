@@ -180,6 +180,29 @@ test('vibedebt serve serves read-only live Atlas HTML, /api/dataset, and /api/ch
     assert.equal(checkRes.status, 200);
     const checkJson = await checkRes.json();
     assert.equal(checkJson.ok, true);
+
+    // 4. GET /api/file resolves exact path, redundant repo-folder prefix, and filename hint safely
+    assert.match(html, /id="codeBackdrop"/);
+    const fileRes = await fetch(`${started.url}/api/file?path=src/router.ts&line=1`);
+    assert.equal(fileRes.status, 200);
+    const fileJson = await fileRes.json();
+    assert.equal(fileJson.ok, true);
+    assert.equal(fileJson.path, 'src/router.ts');
+    assert.equal(fileJson.line, 1);
+    assert.match(fileJson.content, /export function dispatch/);
+
+    // Redundant repo folder prefix (e.g., repo/src/router.ts) and bare filename (router.ts) resolve cleanly
+    const prefixedRes = await fetch(`${started.url}/api/file?path=repo/src/router.ts&line=1`);
+    assert.equal(prefixedRes.status, 200);
+    const baseRes = await fetch(`${started.url}/api/file?path=router.ts&line=1`);
+    assert.equal(baseRes.status, 200);
+
+    // Path traversal & sensitive files are blocked with 403
+    fs.writeFileSync(path.join(repoDir, '.env'), 'SECRET=123\n');
+    const escRes = await fetch(`${started.url}/api/file?path=../../etc/passwd`);
+    assert.equal(escRes.status, 403);
+    const envRes = await fetch(`${started.url}/api/file?path=.env`);
+    assert.equal(envRes.status, 403);
   } finally {
     if (started) {
       await new Promise((resolve) => started.server.close(resolve));
