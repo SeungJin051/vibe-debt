@@ -477,9 +477,48 @@ fn cluster_key_for_file(rel: &str) -> String {
     if parts.len() == 1 {
         return "root".to_string();
     }
+
+    // Java / Kotlin Maven & Gradle layout:
+    // [services/<svc>/]src/main/(java|kotlin)/com/acme/<domain>/... -> cluster by domain package
+    if let Some(src_idx) = parts.iter().position(|p| p.eq_ignore_ascii_case("src")) {
+        if src_idx + 2 < parts.len()
+            && parts[src_idx + 1].eq_ignore_ascii_case("main")
+            && (parts[src_idx + 2].eq_ignore_ascii_case("java")
+                || parts[src_idx + 2].eq_ignore_ascii_case("kotlin"))
+        {
+            let pkg_parts = &parts[src_idx + 3..parts.len() - 1];
+            let prefix = if src_idx > 0 {
+                format!("{}/", parts[..src_idx].join("/"))
+            } else {
+                String::new()
+            };
+            // Skip standard reverse-DNS prefix like com/acme or org/example/app
+            let domain_idx = if pkg_parts.len() >= 4
+                && matches!(pkg_parts[0].to_lowercase().as_str(), "com" | "org" | "io" | "net" | "dev" | "kr" | "co")
+            {
+                if pkg_parts.len() >= 4 { 3 } else { 2 }
+            } else if pkg_parts.len() >= 3
+                && matches!(pkg_parts[0].to_lowercase().as_str(), "com" | "org" | "io" | "net" | "dev" | "kr" | "co")
+            {
+                2
+            } else {
+                0
+            };
+            if let Some(domain) = pkg_parts.get(domain_idx) {
+                return format!("{prefix}{}", domain);
+            }
+            if let Some(last_pkg) = pkg_parts.last() {
+                return format!("{prefix}{}", last_pkg);
+            }
+        }
+    }
+
     let top = parts[0].to_lowercase();
     if matches!(top.as_str(), "apps" | "packages" | "services" | "crates" | "modules") && parts.len() >= 2 {
         if parts.len() >= 5 && matches!(parts[2].to_lowercase().as_str(), "src" | "lib" | "app") {
+            if parts.len() >= 6 && matches!(parts[3].to_lowercase().as_str(), "features" | "modules" | "domains") {
+                return format!("{}/{}/{}/{}", parts[0], parts[1], parts[3], parts[4]);
+            }
             return format!("{}/{}/{}", parts[0], parts[1], parts[3]);
         }
         return format!("{}/{}", parts[0], parts[1]);
@@ -488,6 +527,10 @@ fn cluster_key_for_file(rel: &str) -> String {
         top.as_str(),
         "src" | "lib" | "app" | "internal" | "pkg" | "cmd" | "scripts" | "server" | "backend" | "frontend"
     ) {
+        // Feature-sliced FE & NestJS layout: src/features/<feat>/..., src/modules/<mod>/...
+        if parts.len() >= 4 && matches!(parts[1].to_lowercase().as_str(), "features" | "modules" | "domains") {
+            return format!("{}/{}/{}", parts[0], parts[1], parts[2]);
+        }
         if parts.len() >= 3 {
             return format!("{}/{}", parts[0], parts[1]);
         }
@@ -496,45 +539,455 @@ fn cluster_key_for_file(rel: &str) -> String {
     parts[0].to_string()
 }
 
+#[derive(Default)]
+struct RepoImportIndex {
+    /// (alias_prefix, repo_relative_target_dir) sorted longest-prefix first.
+    /// Example: ("@/", "src/"), ("@features/", "src/features/"), ("~/", "src/")
+    aliases: Vec<(String, String)>,
+    /// baseUrl directories from tsconfig/jsconfig (e.g., "src", "")
+    base_urls: Vec<String>,
+    /// Go modules from go.mod: (module_path, module_root_dir)
+    go_modules: Vec<(String, String)>,
+    /// Rust crate normalized names (snake_case) -> crate src root dir
+    rust_crates: HashMap<String, String>,
+    /// Java/Kotlin exact FQN (e.g. com.acme.billing.BillingService) -> cluster slug
+    java_fqn_to_slug: HashMap<String, String>,
+    /// Java/Kotlin package (e.g. com.acme.billing) -> cluster slug
+    java_pkg_to_slug: HashMap<String, String>,
+}
+
+fn strip_jsonc_comments(raw: &str) -> String {
+    let bytes = raw.as_bytes();
+    let mut out = String::with_capacity(raw.len());
+    let mut i = 0;
+    let mut in_str = false;
+    let mut escaped = false;
+    while i < bytes.len() {
+        let ch = bytes[i] as char;
+        if in_str {
+            out.push(ch);
+            if escaped {
+                escaped = false;
+            } else if ch == '\\' {
+                escaped = true;
+            } else if ch == '"' {
+                in_str = false;
+            }
+            i += 1;
+            continue;
+        }
+        if ch == '"' {
+            in_str = true;
+            out.push(ch);
+            i += 1;
+            continue;
+        }
+        if ch == '/' && i + 1 < bytes.len() && bytes[i + 1] == b'/' {
+            while i < bytes.len() && bytes[i] != b'\n' {
+                i += 1;
+            }
+            continue;
+        }
+        if ch == '/' && i + 1 < bytes.len() && bytes[i + 1] == b'*' {
+            i += 2;
+            while i + 1 < bytes.len() && !(bytes[i] == b'*' && bytes[i + 1] == b'/') {
+                i += 1;
+            }
+            i = (i + 2).min(bytes.len());
+            continue;
+        }
+        out.push(ch);
+        i += 1;
+    }
+    static TRAILING_COMMA: OnceLock<Regex> = OnceLock::new();
+    let tc = TRAILING_COMMA.get_or_init(|| Regex::new(r",(\s*[}\]])").unwrap());
+    tc.replace_all(&out, "$1").to_string()
+}
+
+fn clean_rel_prefix(dir: &Path, target: &str) -> String {
+    let t = target.trim().trim_start_matches("./").trim_start_matches('/');
+    let joined = if dir.as_os_str().is_empty() {
+        Path::new(t).to_path_buf()
+    } else {
+        dir.join(t)
+    };
+    let norm = crate::config::normalize_path(&joined)
+        .to_string_lossy()
+        .replace('\\', "/");
+    norm.trim_start_matches("./").trim_end_matches('/').to_string()
+}
+
+fn build_repo_import_index(repo_root: &Path, files: &[String]) -> RepoImportIndex {
+    let mut idx = RepoImportIndex::default();
+
+    // 1. Parse tsconfig*.json / jsconfig.json (baseUrl + paths)
+    for rel in files {
+        let base = Path::new(rel)
+            .file_name()
+            .and_then(|s| s.to_str())
+            .unwrap_or("")
+            .to_lowercase();
+        if !matches!(
+            base.as_str(),
+            "tsconfig.json" | "jsconfig.json" | "tsconfig.base.json" | "tsconfig.app.json"
+        ) {
+            continue;
+        }
+        let cfg_dir = Path::new(rel).parent().unwrap_or_else(|| Path::new(""));
+        let raw = read_safe_snippet(repo_root, rel, 64_000);
+        if raw.is_empty() {
+            continue;
+        }
+        let cleaned = strip_jsonc_comments(&raw);
+        let Ok(val) = serde_json::from_str::<serde_json::Value>(&cleaned) else {
+            continue;
+        };
+        let Some(co) = val.get("compilerOptions").and_then(|v| v.as_object()) else {
+            continue;
+        };
+        let base_url_raw = co.get("baseUrl").and_then(|v| v.as_str()).unwrap_or("");
+        let base_dir_str = if base_url_raw.is_empty() || base_url_raw == "." {
+            clean_rel_prefix(cfg_dir, "")
+        } else {
+            clean_rel_prefix(cfg_dir, base_url_raw)
+        };
+        if !base_url_raw.is_empty() && !idx.base_urls.contains(&base_dir_str) {
+            idx.base_urls.push(base_dir_str.clone());
+        }
+        if let Some(paths) = co.get("paths").and_then(|v| v.as_object()) {
+            for (pat, targets) in paths {
+                let Some(first_tgt) = targets
+                    .as_array()
+                    .and_then(|a| a.first())
+                    .and_then(|v| v.as_str())
+                else {
+                    continue;
+                };
+                let alias_key = pat.trim_end_matches('*').to_string();
+                let tgt_clean = first_tgt.trim_end_matches('*');
+                let base_path = if base_dir_str.is_empty() {
+                    Path::new("")
+                } else {
+                    Path::new(&base_dir_str)
+                };
+                let resolved_tgt = clean_rel_prefix(base_path, tgt_clean);
+                if !alias_key.is_empty() && !resolved_tgt.is_empty() {
+                    let tgt_with_slash = if alias_key.ends_with('/') {
+                        format!("{resolved_tgt}/")
+                    } else {
+                        resolved_tgt
+                    };
+                    idx.aliases.push((alias_key, tgt_with_slash));
+                }
+            }
+        }
+    }
+
+    // 2. Parse vite.config.* resolve.alias entries
+    static VITE_OBJ_ALIAS: OnceLock<Regex> = OnceLock::new();
+    static VITE_ARR_ALIAS: OnceLock<Regex> = OnceLock::new();
+    let vite_obj = VITE_OBJ_ALIAS.get_or_init(|| {
+        Regex::new(r#"['"]([@~][A-Za-z0-9_/-]*)['"]\s*:\s*(?:path\.resolve\s*\([^,]+,\s*['"]([^'"]+)['"]\)|fileURLToPath\s*\(\s*new\s+URL\s*\(\s*['"]([^'"]+)['"]|['"]([^'"]+)['"])"#).unwrap()
+    });
+    let vite_arr = VITE_ARR_ALIAS.get_or_init(|| {
+        Regex::new(r#"find\s*:\s*['"]([@~][A-Za-z0-9_/-]*)['"]\s*,\s*replacement\s*:\s*(?:path\.resolve\s*\([^,]+,\s*['"]([^'"]+)['"]\)|['"]([^'"]+)['"])"#).unwrap()
+    });
+    for rel in files {
+        let base = Path::new(rel)
+            .file_name()
+            .and_then(|s| s.to_str())
+            .unwrap_or("")
+            .to_lowercase();
+        if !base.starts_with("vite.config.") && !base.starts_with("vitest.config.") {
+            continue;
+        }
+        let cfg_dir = Path::new(rel).parent().unwrap_or_else(|| Path::new(""));
+        let content = read_safe_snippet(repo_root, rel, 32_000);
+        for caps in vite_obj.captures_iter(&content) {
+            let alias = caps[1].to_string();
+            let raw_tgt = caps
+                .get(2)
+                .or_else(|| caps.get(3))
+                .or_else(|| caps.get(4))
+                .map(|m| m.as_str())
+                .unwrap_or("");
+            let resolved = clean_rel_prefix(cfg_dir, raw_tgt);
+            if !resolved.is_empty() {
+                let key = if alias.ends_with('/') { alias } else { format!("{alias}/") };
+                idx.aliases.push((key, format!("{resolved}/")));
+            }
+        }
+        for caps in vite_arr.captures_iter(&content) {
+            let alias = caps[1].to_string();
+            let raw_tgt = caps.get(2).or_else(|| caps.get(3)).map(|m| m.as_str()).unwrap_or("");
+            let resolved = clean_rel_prefix(cfg_dir, raw_tgt);
+            if !resolved.is_empty() {
+                let key = if alias.ends_with('/') { alias } else { format!("{alias}/") };
+                idx.aliases.push((key, format!("{resolved}/")));
+            }
+        }
+    }
+
+    // Longest alias prefix wins (e.g. "@features/" before "@/")
+    idx.aliases.sort_by_key(|(k, _)| std::cmp::Reverse(k.len()));
+    idx.aliases.dedup();
+
+    // 3. Parse go.mod module declarations
+    static GO_MOD_RE: OnceLock<Regex> = OnceLock::new();
+    let go_mod_re = GO_MOD_RE.get_or_init(|| Regex::new(r"(?m)^module\s+([^\s]+)").unwrap());
+    for rel in files {
+        if Path::new(rel).file_name().and_then(|s| s.to_str()) != Some("go.mod") {
+            continue;
+        }
+        let mod_dir = Path::new(rel)
+            .parent()
+            .map(|p| p.to_string_lossy().replace('\\', "/"))
+            .unwrap_or_default();
+        let content = read_safe_snippet(repo_root, rel, 16_000);
+        if let Some(caps) = go_mod_re.captures(&content) {
+            idx.go_modules.push((caps[1].trim().to_string(), mod_dir));
+        }
+    }
+    idx.go_modules.sort_by_key(|(m, _)| std::cmp::Reverse(m.len()));
+
+    // 4. Parse Cargo.toml crate names (for Rust workspace cross-crate imports)
+    static CARGO_NAME_RE: OnceLock<Regex> = OnceLock::new();
+    let cargo_re = CARGO_NAME_RE.get_or_init(|| Regex::new(r#"(?m)^name\s*=\s*"([A-Za-z0-9_-]+)""#).unwrap());
+    for rel in files {
+        if Path::new(rel).file_name().and_then(|s| s.to_str()) != Some("Cargo.toml") {
+            continue;
+        }
+        let crate_dir = Path::new(rel)
+            .parent()
+            .map(|p| p.to_string_lossy().replace('\\', "/"))
+            .unwrap_or_default();
+        let content = read_safe_snippet(repo_root, rel, 16_000);
+        if let Some(caps) = cargo_re.captures(&content) {
+            let norm_name = caps[1].replace('-', "_");
+            let src_dir = if crate_dir.is_empty() {
+                "src".to_string()
+            } else {
+                format!("{crate_dir}/src")
+            };
+            idx.rust_crates.insert(norm_name, src_dir);
+        }
+    }
+
+    idx
+}
+
+fn lookup_path_in_repo(
+    base_trimmed: &str,
+    file_to_slug: &HashMap<String, String>,
+    dir_to_slug: &HashMap<String, String>,
+) -> Option<String> {
+    let clean = base_trimmed.trim_start_matches("./").trim_end_matches('/');
+    if clean.is_empty() {
+        return None;
+    }
+
+    // Handle TypeScript ESM `.js` / `.jsx` / `.mjs` imports pointing to `.ts` / `.tsx` files
+    let stem_no_js = clean
+        .strip_suffix(".js")
+        .or_else(|| clean.strip_suffix(".jsx"))
+        .or_else(|| clean.strip_suffix(".mjs"))
+        .unwrap_or(clean);
+
+    let candidates = [
+        clean.to_string(),
+        format!("{stem_no_js}.ts"),
+        format!("{stem_no_js}.tsx"),
+        format!("{stem_no_js}.js"),
+        format!("{stem_no_js}.jsx"),
+        format!("{stem_no_js}.mjs"),
+        format!("{stem_no_js}.cjs"),
+        format!("{stem_no_js}.py"),
+        format!("{stem_no_js}.rs"),
+        format!("{clean}/index.ts"),
+        format!("{clean}/index.tsx"),
+        format!("{clean}/index.js"),
+        format!("{clean}/index.jsx"),
+        format!("{clean}/__init__.py"),
+        format!("{clean}/mod.rs"),
+    ];
+    for c in &candidates {
+        if let Some(slug) = file_to_slug.get(c) {
+            return Some(slug.clone());
+        }
+    }
+
+    // Longest matching directory prefix wins
+    let mut best: Option<(usize, &String)> = None;
+    for (dir, slug) in dir_to_slug {
+        if clean == dir || clean.starts_with(&format!("{dir}/")) {
+            let len = dir.len();
+            if best.map(|(bl, _)| len > bl).unwrap_or(true) {
+                best = Some((len, slug));
+            }
+        }
+    }
+    best.map(|(_, s)| s.clone())
+}
+
 fn resolve_import_to_cluster(
     from_file: &str,
     spec: &str,
+    index: &RepoImportIndex,
     file_to_slug: &HashMap<String, String>,
     dir_to_slug: &HashMap<String, String>,
     known_slugs: &HashSet<String>,
 ) -> Option<String> {
     let from_dir = Path::new(from_file).parent().unwrap_or_else(|| Path::new(""));
     let clean_spec = spec.trim();
+    if clean_spec.is_empty() {
+        return None;
+    }
+    let ext = Path::new(from_file)
+        .extension()
+        .and_then(|e| e.to_str())
+        .unwrap_or("")
+        .to_lowercase();
 
-    // 1. Relative JS/TS import: ./foo, ../bar/baz
-    if clean_spec.starts_with('.') {
-        let joined = crate::config::normalize_path(&from_dir.join(clean_spec));
-        let base = joined.to_string_lossy().replace('\\', "/");
-        let base_trimmed = base.trim_start_matches("./");
-        let candidates = [
-            base_trimmed.to_string(),
-            format!("{base_trimmed}.ts"),
-            format!("{base_trimmed}.tsx"),
-            format!("{base_trimmed}.js"),
-            format!("{base_trimmed}.jsx"),
-            format!("{base_trimmed}.mjs"),
-            format!("{base_trimmed}/index.ts"),
-            format!("{base_trimmed}/index.tsx"),
-            format!("{base_trimmed}/index.js"),
-        ];
-        for c in &candidates {
-            if let Some(slug) = file_to_slug.get(c) {
-                return Some(slug.clone());
-            }
-        }
-        for (dir, slug) in dir_to_slug {
-            if base_trimmed == dir || base_trimmed.starts_with(&format!("{dir}/")) {
-                return Some(slug.clone());
+    // 1. Configured TS/JS/Vite/NestJS path aliases (e.g. @/, @features/, ~/)
+    for (prefix, target) in &index.aliases {
+        if let Some(rest) = clean_spec.strip_prefix(prefix.as_str()) {
+            let expanded = format!("{target}{rest}");
+            if let Some(slug) = lookup_path_in_repo(&expanded, file_to_slug, dir_to_slug) {
+                return Some(slug);
             }
         }
     }
 
-    // 2. Rust crate:: / super:: or Python dotted or Go/Java slash/dot segments
+    // 2. Python relative imports: `.auth`, `..db.models`, `...shared`
+    if ext == "py" && clean_spec.starts_with('.') {
+        let dots = clean_spec.chars().take_while(|&c| c == '.').count();
+        let rest = &clean_spec[dots..];
+        let mut base = from_dir.to_path_buf();
+        for _ in 1..dots {
+            base.pop();
+        }
+        let target = if rest.is_empty() {
+            base
+        } else {
+            base.join(rest.replace('.', "/"))
+        };
+        let norm = crate::config::normalize_path(&target)
+            .to_string_lossy()
+            .replace('\\', "/");
+        if let Some(slug) = lookup_path_in_repo(&norm, file_to_slug, dir_to_slug) {
+            return Some(slug);
+        }
+    }
+
+    // 3. Relative JS/TS/CJS imports: ./foo, ../bar/baz
+    if clean_spec.starts_with("./") || clean_spec.starts_with("../") || clean_spec == "." || clean_spec == ".." {
+        let joined = crate::config::normalize_path(&from_dir.join(clean_spec));
+        let base = joined.to_string_lossy().replace('\\', "/");
+        if let Some(slug) = lookup_path_in_repo(&base, file_to_slug, dir_to_slug) {
+            return Some(slug);
+        }
+    }
+
+    // 4. Java / Kotlin package & FQN imports (e.g. com.acme.billing.BillingService or com.acme.billing.*)
+    if matches!(ext.as_str(), "java" | "kt") {
+        if let Some(slug) = index.java_fqn_to_slug.get(clean_spec) {
+            return Some(slug.clone());
+        }
+        let pkg_candidate = clean_spec
+            .strip_suffix(".*")
+            .or_else(|| clean_spec.rsplit_once('.').map(|(p, _)| p))
+            .unwrap_or(clean_spec);
+        let mut probe = pkg_candidate;
+        loop {
+            if let Some(slug) = index.java_pkg_to_slug.get(probe) {
+                return Some(slug.clone());
+            }
+            match probe.rsplit_once('.') {
+                Some((parent, _)) if parent.contains('.') => probe = parent,
+                _ => break,
+            }
+        }
+    }
+
+    // 5. Go module-prefixed internal imports (using go.mod)
+    if ext == "go" {
+        for (mod_path, mod_dir) in &index.go_modules {
+            if let Some(sub) = clean_spec.strip_prefix(&format!("{mod_path}/")) {
+                let rel_target = if mod_dir.is_empty() {
+                    sub.to_string()
+                } else {
+                    format!("{mod_dir}/{sub}")
+                };
+                if let Some(slug) = lookup_path_in_repo(&rel_target, file_to_slug, dir_to_slug) {
+                    return Some(slug);
+                }
+            }
+        }
+    }
+
+    // 6. Rust crate:: / super:: / self:: / workspace crate imports
+    if ext == "rs" {
+        if let Some(rest) = clean_spec.strip_prefix("crate::") {
+            // Find enclosing crate's src/ root
+            let crate_src = from_file
+                .find("/src/")
+                .map(|i| &from_file[..i + 4])
+                .unwrap_or("src");
+            let sub = rest.replace("::", "/");
+            if let Some(slug) = lookup_path_in_repo(&format!("{crate_src}/{sub}"), file_to_slug, dir_to_slug) {
+                return Some(slug);
+            }
+            if let Some(first_mod) = rest.split("::").next() {
+                if let Some(slug) = lookup_path_in_repo(&format!("{crate_src}/{first_mod}"), file_to_slug, dir_to_slug) {
+                    return Some(slug);
+                }
+            }
+        } else if let Some(rest) = clean_spec.strip_prefix("super::") {
+            let parent = from_dir.parent().unwrap_or(from_dir);
+            let sub = rest.replace("::", "/");
+            let joined = crate::config::normalize_path(&parent.join(sub))
+                .to_string_lossy()
+                .replace('\\', "/");
+            if let Some(slug) = lookup_path_in_repo(&joined, file_to_slug, dir_to_slug) {
+                return Some(slug);
+            }
+        } else if let Some(first_crate) = clean_spec.split("::").next() {
+            if let Some(src_dir) = index.rust_crates.get(first_crate) {
+                if let Some(slug) = lookup_path_in_repo(src_dir, file_to_slug, dir_to_slug) {
+                    return Some(slug);
+                }
+            }
+        }
+    }
+
+    // 7. TS baseUrl & Python absolute dotted imports
+    if matches!(ext.as_str(), "ts" | "tsx" | "js" | "jsx" | "mjs" | "cjs") {
+        // Default common @/ and ~/ fallback when tsconfig/vite wasn't found
+        if let Some(rest) = clean_spec.strip_prefix("@/").or_else(|| clean_spec.strip_prefix("~/")) {
+            if let Some(slug) = lookup_path_in_repo(&format!("src/{rest}"), file_to_slug, dir_to_slug) {
+                return Some(slug);
+            }
+        }
+        for bu in &index.base_urls {
+            let cand = if bu.is_empty() {
+                clean_spec.to_string()
+            } else {
+                format!("{bu}/{clean_spec}")
+            };
+            if let Some(slug) = lookup_path_in_repo(&cand, file_to_slug, dir_to_slug) {
+                return Some(slug);
+            }
+        }
+    } else if ext == "py" {
+        let dotted_as_path = clean_spec.replace('.', "/");
+        for prefix in ["", "src/"] {
+            if let Some(slug) = lookup_path_in_repo(&format!("{prefix}{dotted_as_path}"), file_to_slug, dir_to_slug) {
+                return Some(slug);
+            }
+        }
+    }
+
+    // 8. Conservative fallback for repo-internal path specs
     let normalized = clean_spec
         .trim_start_matches("@/")
         .trim_start_matches("~/")
@@ -542,12 +995,16 @@ fn resolve_import_to_cluster(
         .trim_start_matches("super::")
         .replace("::", "/")
         .replace('.', "/");
+    if let Some(slug) = lookup_path_in_repo(&normalized, file_to_slug, dir_to_slug) {
+        return Some(slug);
+    }
+
     for (dir, slug) in dir_to_slug {
         let dir_tail = dir.split('/').next_back().unwrap_or(dir);
         if normalized == *dir
             || normalized.starts_with(&format!("{dir}/"))
             || normalized.ends_with(&format!("/{dir}"))
-            || (dir_tail.len() >= 3
+            || (dir_tail.len() >= 4
                 && normalized
                     .split('/')
                     .any(|seg| seg.eq_ignore_ascii_case(dir_tail)))
@@ -558,7 +1015,7 @@ fn resolve_import_to_cluster(
 
     for seg in normalized.split('/') {
         let candidate = sanitize_slug(seg);
-        if candidate.len() >= 3 && known_slugs.contains(&candidate) {
+        if candidate.len() >= 4 && known_slugs.contains(&candidate) {
             return Some(candidate);
         }
     }
@@ -608,7 +1065,10 @@ fn extract_clusters_and_routes(
             "core-root".to_string()
         } else {
             let trimmed = dir
-                .strip_prefix("src/")
+                .strip_prefix("src/features/")
+                .or_else(|| dir.strip_prefix("src/modules/"))
+                .or_else(|| dir.strip_prefix("src/domains/"))
+                .or_else(|| dir.strip_prefix("src/"))
                 .or_else(|| dir.strip_prefix("lib/"))
                 .unwrap_or(&dir);
             sanitize_slug(trimmed)
@@ -625,6 +1085,9 @@ fn extract_clusters_and_routes(
         }
         clusters_meta.push((slug, dir, cfiles));
     }
+
+    // Build polyglot import index (tsconfig/vite aliases, go.mod, Cargo.toml)
+    let mut import_index = build_repo_import_index(repo_root, files);
 
     // Parallel tree-sitter AST analysis across up to 40 representative files per cluster (total cap 4000)
     let files_to_parse: Vec<(String, String)> = clusters_meta
@@ -653,6 +1116,28 @@ fn extract_clusters_and_routes(
 
     let ast_files_parsed = parsed_results.iter().filter(|(_, _, f)| f.used_tree_sitter).count();
 
+    // Populate Java/Kotlin package & FQN lookup maps from parsed AST facts
+    for (slug, rel, facts) in &parsed_results {
+        if !facts.package_name.is_empty() {
+            import_index
+                .java_pkg_to_slug
+                .entry(facts.package_name.clone())
+                .or_insert_with(|| slug.clone());
+            if let Some(stem) = Path::new(rel).file_stem().and_then(|s| s.to_str()) {
+                import_index
+                    .java_fqn_to_slug
+                    .insert(format!("{}.{stem}", facts.package_name), slug.clone());
+            }
+            for sym in &facts.symbols {
+                if matches!(sym.kind.as_str(), "class" | "interface" | "enum" | "record" | "object") {
+                    import_index
+                        .java_fqn_to_slug
+                        .insert(format!("{}.{}", facts.package_name, sym.name), slug.clone());
+                }
+            }
+        }
+    }
+
     let mut symbols_by_slug: HashMap<String, Vec<CodeSymbol>> = HashMap::new();
     let mut imports_by_slug: HashMap<String, BTreeSet<String>> = HashMap::new();
     let mut routes: Vec<RouteInfo> = Vec::new();
@@ -669,6 +1154,7 @@ fn extract_clusters_and_routes(
             if let Some(target) = resolve_import_to_cluster(
                 &rel,
                 &spec,
+                &import_index,
                 &file_to_slug,
                 &dir_to_slug,
                 &used_slugs,

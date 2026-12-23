@@ -702,5 +702,158 @@ fn test_korean_multibyte_titles_and_schemas_no_panic() {
     assert!(chk.ok, "unexpected check issues: {:?} {:?}", chk.errors, chk.warnings);
 }
 
+#[test]
+fn test_polyglot_aliases_spring_nestjs_go_python_rust() {
+    // 1. Vite + TS aliases + NestJS @Controller/@Get combined routes
+    let tmp_ts = TempDir::new().unwrap();
+    let ts_repo = tmp_ts.path();
+    fs::create_dir_all(ts_repo.join("src/features/checkout")).unwrap();
+    fs::create_dir_all(ts_repo.join("src/features/billing")).unwrap();
+    fs::write(
+        ts_repo.join("tsconfig.json"),
+        r#"{
+          // comment allowed in JSONC
+          "compilerOptions": {
+            "baseUrl": ".",
+            "paths": {
+              "@features/*": ["src/features/*"],
+              "@/*": ["src/*"],
+            }
+          }
+        }"#,
+    )
+    .unwrap();
+    fs::write(
+        ts_repo.join("src/features/billing/billing.service.ts"),
+        "export class BillingService { charge() { return true; } }\n",
+    )
+    .unwrap();
+    fs::write(
+        ts_repo.join("src/features/checkout/checkout.controller.ts"),
+        r#"
+import { BillingService } from '@features/billing/billing.service';
+
+@Controller('api/checkout')
+export class CheckoutController {
+  @Post(':orderId')
+  submit() { return new BillingService().charge(); }
+}
+"#,
+    )
+    .unwrap();
+    let ts_scan = scan_repo(ts_repo, 10, true, 16);
+    let ts_clusters = ts_scan.module_clusters.unwrap();
+    let checkout_mod = ts_clusters.iter().find(|c| c.slug == "checkout").expect("checkout cluster");
+    assert!(
+        checkout_mod.imports.contains(&"billing".to_string()),
+        "expected @features/ alias edge checkout -> billing, got {:?}",
+        checkout_mod.imports
+    );
+    let ts_routes = ts_scan.routes.unwrap();
+    assert!(
+        ts_routes.iter().any(|r| r.method == "POST" && r.path == "/api/checkout/:orderId"),
+        "expected combined NestJS route POST /api/checkout/:orderId, got {:?}",
+        ts_routes
+    );
+
+    // 2. Java Spring Boot domain clustering + package import + @RequestMapping + @PostMapping
+    let tmp_java = TempDir::new().unwrap();
+    let java_repo = tmp_java.path();
+    fs::create_dir_all(java_repo.join("src/main/java/com/acme/shop/orders")).unwrap();
+    fs::create_dir_all(java_repo.join("src/main/java/com/acme/shop/billing")).unwrap();
+    fs::write(
+        java_repo.join("src/main/java/com/acme/shop/billing/BillingService.java"),
+        "package com.acme.shop.billing;\npublic class BillingService { public void charge() {} }\n",
+    )
+    .unwrap();
+    fs::write(
+        java_repo.join("src/main/java/com/acme/shop/orders/OrderController.java"),
+        r#"package com.acme.shop.orders;
+import com.acme.shop.billing.BillingService;
+
+@RestController
+@RequestMapping("/api/v1/orders")
+public class OrderController {
+    @PostMapping("/create")
+    public void createOrder() {}
+}
+"#,
+    )
+    .unwrap();
+    let java_scan = scan_repo(java_repo, 10, true, 16);
+    let java_clusters = java_scan.module_clusters.unwrap();
+    let orders_mod = java_clusters.iter().find(|c| c.slug == "orders").expect("Spring orders domain cluster");
+    assert!(
+        orders_mod.imports.contains(&"billing".to_string()),
+        "expected Java Spring package edge orders -> billing, got {:?}",
+        orders_mod.imports
+    );
+    let java_routes = java_scan.routes.unwrap();
+    assert!(
+        java_routes.iter().any(|r| r.method == "POST" && r.path == "/api/v1/orders/create"),
+        "expected combined Spring route POST /api/v1/orders/create, got {:?}",
+        java_routes
+    );
+
+    // 3. Go go.mod module-prefixed internal imports
+    let tmp_go = TempDir::new().unwrap();
+    let go_repo = tmp_go.path();
+    fs::create_dir_all(go_repo.join("cmd/gateway")).unwrap();
+    fs::create_dir_all(go_repo.join("internal/auth")).unwrap();
+    fs::write(go_repo.join("go.mod"), "module github.com/acme/gateway\n\ngo 1.23\n").unwrap();
+    fs::write(go_repo.join("internal/auth/jwt.go"), "package auth\nfunc Verify() bool { return true }\n").unwrap();
+    fs::write(
+        go_repo.join("cmd/gateway/main.go"),
+        "package main\nimport \"github.com/acme/gateway/internal/auth\"\nfunc Main() { _ = auth.Verify() }\n",
+    )
+    .unwrap();
+    let go_scan = scan_repo(go_repo, 10, true, 16);
+    let go_clusters = go_scan.module_clusters.unwrap();
+    let gw_mod = go_clusters.iter().find(|c| c.dir == "cmd/gateway").expect("go gateway cluster");
+    let auth_slug = go_clusters.iter().find(|c| c.dir == "internal/auth").expect("go auth cluster").slug.clone();
+    assert!(
+        gw_mod.imports.contains(&auth_slug),
+        "expected Go go.mod edge {} -> {}, got {:?}",
+        gw_mod.slug,
+        auth_slug,
+        gw_mod.imports
+    );
+
+    // 4. Python relative & absolute dotted imports
+    let tmp_py = TempDir::new().unwrap();
+    let py_repo = tmp_py.path();
+    fs::create_dir_all(py_repo.join("app/api")).unwrap();
+    fs::create_dir_all(py_repo.join("app/db")).unwrap();
+    fs::write(py_repo.join("app/db/repo.py"), "def fetch_user():\n    return {}\n").unwrap();
+    fs::write(
+        py_repo.join("app/api/routes.py"),
+        "from ..db.repo import fetch_user\ndef get_user():\n    return fetch_user()\n",
+    )
+    .unwrap();
+    let py_scan = scan_repo(py_repo, 10, true, 16);
+    let py_clusters = py_scan.module_clusters.unwrap();
+    let api_mod = py_clusters.iter().find(|c| c.dir == "app/api").expect("py api cluster");
+    let db_slug = py_clusters.iter().find(|c| c.dir == "app/db").expect("py db cluster").slug.clone();
+    assert!(
+        api_mod.imports.contains(&db_slug),
+        "expected Python relative edge {} -> {}, got {:?}",
+        api_mod.slug,
+        db_slug,
+        api_mod.imports
+    );
+}
+
+#[test]
+fn test_update_version_comparison_and_target() {
+    use vibe_debt::update::{current_target_spec, is_newer_version};
+    assert!(is_newer_version("1.0.0", "1.0.1"));
+    assert!(is_newer_version("1.0.0", "v1.1.0"));
+    assert!(is_newer_version("1.9.9", "2.0.0"));
+    assert!(!is_newer_version("1.0.0", "v1.0.0"));
+    assert!(!is_newer_version("1.2.0", "1.1.9"));
+    assert!(current_target_spec().is_ok());
+}
+
+
 
 

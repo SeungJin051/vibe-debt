@@ -1,6 +1,6 @@
 {
   "name": "vibe-debt",
-  "version": "1.0.2",
+  "version": "1.0.0",
   "description": "Zero-footprint codebase ontology & comprehension-debt engine powered by Rust + tree-sitter AST.",
   "license": "MIT",
   "repository": {

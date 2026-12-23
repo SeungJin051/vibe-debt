@@ -34,6 +34,7 @@ pub struct FileAstFacts {
     pub symbols: Vec<CodeSymbol>,
     pub imports: Vec<String>,
     pub routes: Vec<RouteInfo>,
+    pub package_name: String,
     pub used_tree_sitter: bool,
 }
 
@@ -130,6 +131,17 @@ fn push_symbol(symbols: &mut Vec<CodeSymbol>, name: &str, kind: &str, rel: &str,
     });
 }
 
+fn join_route_path(prefix: &str, sub: &str) -> String {
+    let p = prefix.trim().trim_matches('/');
+    let s = sub.trim().trim_matches('/');
+    match (p.is_empty(), s.is_empty()) {
+        (true, true) => "/".to_string(),
+        (false, true) => format!("/{p}"),
+        (true, false) => format!("/{s}"),
+        (false, false) => format!("/{p}/{s}"),
+    }
+}
+
 fn walk_js_ts(
     root: Node,
     src: &[u8],
@@ -138,10 +150,21 @@ fn walk_js_ts(
     imports: &mut BTreeSet<String>,
     routes: &mut Vec<RouteInfo>,
 ) {
-    let mut stack = vec![(root, false)];
-    while let Some((node, in_export)) = stack.pop() {
+    static NEST_CTRL_RE: OnceLock<Regex> = OnceLock::new();
+    static NEST_METHOD_RE: OnceLock<Regex> = OnceLock::new();
+    let nest_ctrl_re = NEST_CTRL_RE.get_or_init(|| {
+        Regex::new(r#"@Controller\s*\(\s*(?:['"]([^'"]*)['"]|\{[^}]*path\s*:\s*['"]([^'"]*)['"])?"#).unwrap()
+    });
+    let nest_method_re = NEST_METHOD_RE.get_or_init(|| {
+        Regex::new(r#"@(Get|Post|Put|Patch|Delete|All)\s*\(\s*(?:['"]([^'"]*)['"])?\s*\)"#).unwrap()
+    });
+
+    // Track (node, in_export, controller_prefix)
+    let mut stack = vec![(root, false, String::new())];
+    while let Some((node, in_export, ctrl_prefix)) = stack.pop() {
         let kind = node.kind();
         let line = node.start_position().row + 1;
+        let mut next_ctrl_prefix = ctrl_prefix.clone();
 
         match kind {
             "import_statement" => {
@@ -159,10 +182,23 @@ fn walk_js_ts(
                         imports.insert(spec);
                     }
                 }
+                // Check NestJS @Controller decorator attached directly to export_statement
                 let mut cursor = node.walk();
                 let children: Vec<Node> = node.named_children(&mut cursor).collect();
+                for ch in &children {
+                    if ch.kind() == "decorator" {
+                        let dtxt = node_text(*ch, src);
+                        if let Some(caps) = nest_ctrl_re.captures(dtxt) {
+                            next_ctrl_prefix = caps
+                                .get(1)
+                                .or_else(|| caps.get(2))
+                                .map(|m| m.as_str().to_string())
+                                .unwrap_or_default();
+                        }
+                    }
+                }
                 for ch in children.into_iter().rev() {
-                    stack.push((ch, true));
+                    stack.push((ch, true, next_ctrl_prefix.clone()));
                 }
                 continue;
             }
@@ -177,6 +213,36 @@ fn walk_js_ts(
                 if in_export || node.parent().map(|p| p.kind()) == Some("program") {
                     if let Some(name_node) = node.child_by_field_name("name") {
                         push_symbol(symbols, node_text(name_node, src), "class", rel, line);
+                    }
+                }
+                // Also inspect decorators attached to class_declaration itself
+                let mut cursor = node.walk();
+                for ch in node.named_children(&mut cursor) {
+                    if ch.kind() == "decorator" {
+                        let dtxt = node_text(ch, src);
+                        if let Some(caps) = nest_ctrl_re.captures(dtxt) {
+                            next_ctrl_prefix = caps
+                                .get(1)
+                                .or_else(|| caps.get(2))
+                                .map(|m| m.as_str().to_string())
+                                .unwrap_or_default();
+                        }
+                    }
+                }
+            }
+            "decorator" => {
+                let dtxt = node_text(node, src);
+                if let Some(caps) = nest_method_re.captures(dtxt) {
+                    if routes.len() < 24 {
+                        let sub = caps.get(2).map(|m| m.as_str()).unwrap_or("");
+                        let full_path = join_route_path(&ctrl_prefix, sub);
+                        routes.push(RouteInfo {
+                            method: caps[1].to_uppercase(),
+                            path: full_path,
+                            file: rel.to_string(),
+                            line,
+                            cluster_slug: String::new(),
+                        });
                     }
                 }
             }
@@ -239,7 +305,7 @@ fn walk_js_ts(
                             if matches!(m.as_str(), "get" | "post" | "put" | "patch" | "delete" | "all")
                             {
                                 if let Some(path_arg) = first_string_arg(args, src) {
-                                    if path_arg.starts_with('/') && routes.len() < 16 {
+                                    if path_arg.starts_with('/') && routes.len() < 24 {
                                         routes.push(RouteInfo {
                                             method: m.to_uppercase(),
                                             path: path_arg,
@@ -260,7 +326,7 @@ fn walk_js_ts(
         let mut cursor = node.walk();
         let children: Vec<Node> = node.named_children(&mut cursor).collect();
         for ch in children.into_iter().rev() {
-            stack.push((ch, false));
+            stack.push((ch, false, next_ctrl_prefix.clone()));
         }
     }
 }
@@ -567,12 +633,35 @@ fn walk_java(
     symbols: &mut Vec<CodeSymbol>,
     imports: &mut BTreeSet<String>,
     routes: &mut Vec<RouteInfo>,
+    package_name: &mut String,
 ) {
-    let mut stack = vec![root];
-    while let Some(node) = stack.pop() {
+    static JAVA_REQ_MAP: OnceLock<Regex> = OnceLock::new();
+    static JAVA_METHOD_MAP: OnceLock<Regex> = OnceLock::new();
+    let req_re = JAVA_REQ_MAP.get_or_init(|| {
+        Regex::new(r#"@RequestMapping\s*\([^)]*"([^"]+)""#).unwrap()
+    });
+    let method_re = JAVA_METHOD_MAP.get_or_init(|| {
+        Regex::new(r#"@(Get|Post|Put|Patch|Delete|Request)Mapping(?:\s*\((?:[^)]*"([^"]+)")?[^)]*\))?"#).unwrap()
+    });
+
+    // Track (node, class_route_prefix)
+    let mut stack = vec![(root, String::new())];
+    while let Some((node, class_prefix)) = stack.pop() {
         let kind = node.kind();
         let line = node.start_position().row + 1;
+        let mut next_prefix = class_prefix.clone();
+
         match kind {
+            "package_declaration" => {
+                let raw = node_text(node, src)
+                    .trim_start_matches("package")
+                    .trim()
+                    .trim_end_matches(';')
+                    .trim();
+                if !raw.is_empty() {
+                    *package_name = raw.to_string();
+                }
+            }
             "import_declaration" => {
                 let raw = node_text(node, src)
                     .trim_start_matches("import")
@@ -590,6 +679,16 @@ fn walk_java(
                     let k = kind.trim_end_matches("_declaration");
                     push_symbol(symbols, node_text(name_node, src), k, rel, line);
                 }
+                // Check class-level @RequestMapping("/api/v1/...") in modifiers
+                let mut c = node.walk();
+                for ch in node.named_children(&mut c) {
+                    if ch.kind() == "modifiers" {
+                        let mtxt = node_text(ch, src);
+                        if let Some(caps) = req_re.captures(mtxt) {
+                            next_prefix = caps[1].to_string();
+                        }
+                    }
+                }
             }
             "method_declaration" => {
                 let txt = node_text(node, src);
@@ -598,24 +697,29 @@ fn walk_java(
                         push_symbol(symbols, node_text(name_node, src), "method", rel, line);
                     }
                 }
-            }
-            "annotation" => {
-                let txt = node_text(node, src);
-                static JAVA_ROUTE: OnceLock<Regex> = OnceLock::new();
-                let re = JAVA_ROUTE.get_or_init(|| {
-                    Regex::new(r#"@(Get|Post|Put|Patch|Delete|Request)Mapping\s*\([^)]*"([^"]+)""#)
-                        .unwrap()
-                });
-                if let Some(caps) = re.captures(txt) {
-                    if caps[2].starts_with('/') && routes.len() < 16 {
-                        let m = caps[1].to_uppercase();
-                        routes.push(RouteInfo {
-                            method: if m == "REQUEST" { "ANY".to_string() } else { m },
-                            path: caps[2].to_string(),
-                            file: rel.to_string(),
-                            line,
-                            cluster_slug: String::new(),
-                        });
+                // Inspect method-level Spring mapping annotations
+                let mut c = node.walk();
+                for ch in node.named_children(&mut c) {
+                    if ch.kind() == "modifiers" {
+                        let mut mc = ch.walk();
+                        for ann in ch.named_children(&mut mc) {
+                            if ann.kind() == "annotation" || ann.kind() == "marker_annotation" {
+                                let atxt = node_text(ann, src);
+                                if let Some(caps) = method_re.captures(atxt) {
+                                    let sub = caps.get(2).map(|m| m.as_str()).unwrap_or("");
+                                    if (!sub.is_empty() || !class_prefix.is_empty()) && routes.len() < 24 {
+                                        let m = caps[1].to_uppercase();
+                                        routes.push(RouteInfo {
+                                            method: if m == "REQUEST" { "ANY".to_string() } else { m },
+                                            path: join_route_path(&class_prefix, sub),
+                                            file: rel.to_string(),
+                                            line: ann.start_position().row + 1,
+                                            cluster_slug: String::new(),
+                                        });
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -625,7 +729,7 @@ fn walk_java(
         let mut cursor = node.walk();
         let children: Vec<Node> = node.named_children(&mut cursor).collect();
         for ch in children.into_iter().rev() {
-            stack.push(ch);
+            stack.push((ch, next_prefix.clone()));
         }
     }
 }
@@ -640,6 +744,8 @@ fn fallback_extract(rel: &str, content: &str) -> FileAstFacts {
     let mut imports = BTreeSet::new();
 
     static KT_RE: OnceLock<Regex> = OnceLock::new();
+    static KT_PKG_RE: OnceLock<Regex> = OnceLock::new();
+    static KT_IMP_RE: OnceLock<Regex> = OnceLock::new();
     static RB_RE: OnceLock<Regex> = OnceLock::new();
     static PHP_RE: OnceLock<Regex> = OnceLock::new();
     static IMP_RE: OnceLock<Regex> = OnceLock::new();
@@ -647,6 +753,8 @@ fn fallback_extract(rel: &str, content: &str) -> FileAstFacts {
     let kt_re = KT_RE.get_or_init(|| {
         Regex::new(r"^\s*(?:public|open|data|sealed|abstract)?\s*(class|interface|object|enum)\s+([A-Za-z_][A-Za-z0-9_]*)").unwrap()
     });
+    let kt_pkg_re = KT_PKG_RE.get_or_init(|| Regex::new(r"^\s*package\s+([A-Za-z0-9_.]+)").unwrap());
+    let kt_imp_re = KT_IMP_RE.get_or_init(|| Regex::new(r"^\s*import\s+([A-Za-z0-9_.*]+)").unwrap());
     let rb_re = RB_RE.get_or_init(|| {
         Regex::new(r"^\s*(class|module|def)\s+([A-Za-z_][A-Za-z0-9_:!?]*)").unwrap()
     });
@@ -661,6 +769,14 @@ fn fallback_extract(rel: &str, content: &str) -> FileAstFacts {
         let ln = i + 1;
         match ext.as_str() {
             "kt" => {
+                if facts.package_name.is_empty() {
+                    if let Some(p) = kt_pkg_re.captures(line) {
+                        facts.package_name = p[1].to_string();
+                    }
+                }
+                if let Some(im) = kt_imp_re.captures(line) {
+                    imports.insert(im[1].to_string());
+                }
                 if let Some(c) = kt_re.captures(line) {
                     push_symbol(&mut facts.symbols, &c[2], &c[1], rel, ln);
                 }
@@ -691,7 +807,7 @@ fn fallback_extract(rel: &str, content: &str) -> FileAstFacts {
 }
 
 /// Parse a source file with native tree-sitter AST (when supported) and return
-/// exact symbols (with 1-based line numbers), imports, and HTTP routes.
+/// exact symbols (with 1-based line numbers), imports, package name, and HTTP routes.
 pub fn analyze_source_file(rel: &str, content: &str) -> FileAstFacts {
     let Some(lang) = detect_ast_lang(rel) else {
         return fallback_extract(rel, content);
@@ -710,6 +826,7 @@ pub fn analyze_source_file(rel: &str, content: &str) -> FileAstFacts {
     let mut symbols = Vec::new();
     let mut imports = BTreeSet::new();
     let mut routes = Vec::new();
+    let mut package_name = String::new();
 
     match lang {
         AstLang::TypeScript | AstLang::Tsx | AstLang::JavaScript => {
@@ -718,13 +835,14 @@ pub fn analyze_source_file(rel: &str, content: &str) -> FileAstFacts {
         AstLang::Python => walk_python(root, src, rel, &mut symbols, &mut imports, &mut routes),
         AstLang::Go => walk_go(root, src, rel, &mut symbols, &mut imports, &mut routes),
         AstLang::Rust => walk_rust(root, src, rel, &mut symbols, &mut imports, &mut routes),
-        AstLang::Java => walk_java(root, src, rel, &mut symbols, &mut imports, &mut routes),
+        AstLang::Java => walk_java(root, src, rel, &mut symbols, &mut imports, &mut routes, &mut package_name),
     }
 
     FileAstFacts {
         symbols,
         imports: imports.into_iter().collect(),
         routes,
+        package_name,
         used_tree_sitter: true,
     }
 }

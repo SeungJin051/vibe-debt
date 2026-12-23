@@ -1,6 +1,6 @@
 [package]
 name = "vibe-debt"
-version = "1.0.2"
+version = "1.0.0"
 edition = "2021"
 description = "Zero-footprint codebase ontology & comprehension-debt engine with native tree-sitter AST scanning and an embedded offline HTML viewer."
 license = "MIT"

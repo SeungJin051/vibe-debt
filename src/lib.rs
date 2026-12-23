@@ -13,3 +13,4 @@ pub mod setup;
 pub mod shared;
 pub mod stale;
 pub mod sync;
+pub mod update;

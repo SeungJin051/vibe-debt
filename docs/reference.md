@@ -19,35 +19,36 @@ As notes are written to `~/.vibedebt/atlas/`, the live viewer refreshes automati
 
 ## CLI commands
 
-### Everyday (`vibedebt --help`)
+### Everyday (`vibe-debt --help`)
 
 ```bash
-vibedebt                     # auto-init, start live server, open browser (--app for chromeless window)
-vibedebt bootstrap           # generate ~1-2s polyglot skeleton (modules, schemas, CI/CD, infra)
-vibedebt check               # audit links, file:line anchors, markers, and secret leaks (--strict)
-vibedebt setup               # link skills into detected local AI agents
-vibedebt status              # show stale notes and git-verified drift
-vibedebt mcp                 # start stdio MCP server (read-only by default; --write, --print-config)
+vibe-debt                     # auto-init, start live server, open browser (--app for chromeless window)
+vibe-debt bootstrap           # generate millisecond tree-sitter AST skeleton (modules, schemas, CI/CD, infra)
+vibe-debt check               # audit links, file:line anchors, markers, and secret leaks (--strict)
+vibe-debt setup               # install embedded skills into detected local AI agents
+vibe-debt update              # self-update binary from GitHub Releases and refresh embedded skills
+vibe-debt status              # show stale notes and git-verified drift
+vibe-debt mcp                 # start stdio MCP server (read-only by default; --write, --print-config)
 ```
 
-### Plumbing (`vibedebt help --all`)
+### Plumbing (`vibe-debt help --all`)
 
 ```bash
-vibedebt init [--repo <dir>] [--atlas <dir>] [--lang en|ko] [--editor vscode|cursor]
-vibedebt scan [--repo <dir>] [--deep] [--max-modules <16>]
-vibedebt stale [--repo <dir>]
-vibedebt sync-note --type <architecture|flow|module|infra|schema|pipeline|concept> --title <title> --source-files <a,b>
-vibedebt sync-batch [--repo <dir>] [--file <notes.json>] [--only-missing] [--allow-secrets] [--no-html]
-vibedebt recall [--repo <dir>] [--query <keyword>]
-vibedebt build [--repo <dir>] [--lang en|ko] [--editor vscode|cursor]
-vibedebt serve [--repo <dir>] [--port 4173]
+vibe-debt init [--repo <dir>] [--atlas <dir>] [--lang en|ko] [--editor vscode|cursor]
+vibe-debt scan [--repo <dir>] [--deep] [--max-modules <16>]
+vibe-debt stale [--repo <dir>]
+vibe-debt sync-note --type <architecture|flow|module|infra|schema|pipeline|concept> --title <title> --source-files <a,b>
+vibe-debt sync-batch [--repo <dir>] [--file <notes.json>] [--only-missing] [--allow-secrets] [--no-html]
+vibe-debt recall [--repo <dir>] [--query <keyword>]
+vibe-debt build [--repo <dir>] [--lang en|ko] [--editor vscode|cursor]
+vibe-debt serve [--repo <dir>] [--port 4173]
 ```
 
 ---
 
-## Built-in MCP server (zero-dependency)
+## Built-in MCP server
 
-`vibedebt` ships a stdio JSON-RPC 2.0 MCP server so any MCP-capable agent can query your Atlas directly:
+`vibe-debt` ships a stdio JSON-RPC 2.0 MCP server so any MCP-capable agent can query your Atlas directly:
 
 - **Read-only by default**: `vibedebt_recall`, `vibedebt_scan`, `vibedebt_check`
 - **Opt-in writes (`--write`)**: unlocks `vibedebt_sync_batch`
@@ -55,8 +56,8 @@ vibedebt serve [--repo <dir>] [--port 4173]
 Print a ready-to-paste config snippet:
 
 ```bash
-vibedebt mcp --print-config claude        # also: codex | cursor | antigravity | json
-vibedebt mcp --print-config cursor --write
+vibe-debt mcp --print-config claude        # also: codex | cursor | antigravity | json
+vibe-debt mcp --print-config cursor --write
 ```
 
 ---
@@ -68,11 +69,12 @@ vibedebt mcp --print-config cursor --write
 | `/` or `Cmd/Ctrl+K` | Command search & recent nodes |
 | `Cmd/Ctrl+B` or `]` | Toggle right reading pane |
 | `1` / `2` / `3` / `Space` | Switch views: Ontology / Flow / List / Full Docs |
+| `←` / `→` *(in Flow view)* | Step backward / forward through execution flow steps |
 | `J` / `K` | Next / previous node |
 | `F` | Fit graph to canvas |
-| `T` | Play / pause step-by-step execution flow trace |
+| `T` | Play / stop single-pass execution flow trace |
 | `Alt+←` / `Alt+→` | Back / forward navigation history (also browser Back/Forward) |
-| `Esc` | Close code modal / search / clear selection |
+| `Esc` | Close code modal / trace bar / search / clear selection |
 
 ---
 

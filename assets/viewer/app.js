@@ -67,13 +67,13 @@
       fit: '맞춤', fitTitle: '화면 맞춤 (F)', playTrace: '흐름 재생 (T)', stopTrace: '중지 (T)',
       spreadLabel: '간격', spreadDown: '노드 간격 좁히기', spreadUp: '노드 간격 넓히기', spreadReset: '기본 간격(1.0x)으로 복원',
       filterAll: '전체', filterStale: '코드 변경됨', expandDocs: '전체 문서', backToGraph: '이전으로 (Esc)',
-      hints: '노드/연결선 클릭 · ⌘B 문서 패널 · ⌘K 검색 · 1/2/3/Space 뷰 · Alt+←/→ 히스토리',
+      hints: '노드/연결선 클릭 · ⌘B 문서 패널 · ⌘K 검색 · 1/2/3/Space 뷰 · Flow ←/→ 스텝',
       briefTitle: '핵심 브리핑', csTitle: '핵심 개념 · CS 지식', connSection: '연결 관계 상세 (Connection Contracts)',
       noConn: '아직 연결된 다른 노드가 없습니다.', edgeViewTitle: '연결 관계 계약 (Connection Contract)',
       edgeNoDetail: '이 연결에 대한 상세 계약 문장이 아직 노트에 적혀 있지 않습니다. vibedebt-map으로 Connection Contracts 표를 보강하면 여기 표시됩니다.',
       onboardingTitle: '아직 매핑된 아틀라스가 없습니다',
-      onboardingBody: 'AI 코딩 도구에 아래 문장을 붙여넣거나 터미널에서 vibedebt bootstrap을 실행하면 2초 만에 1차 그래프가 생성됩니다.',
-      onboardingPrompt: '이 레포의 핵심 실행 흐름과 모듈 구조를 vibedebt 아틀라스에 정리해줘',
+      onboardingBody: 'AI 코딩 도구에 아래 문장을 붙여넣거나 터미널에서 vibe-debt bootstrap을 실행하면 네이티브 AST 스켈레톤이 즉시 생성됩니다.',
+      onboardingPrompt: '이 레포의 핵심 실행 흐름과 모듈 구조를 vibe-debt 아틀라스에 정리해줘',
       copyBtn: '복사', copiedBtn: '복사됨',
     },
     en: {
@@ -84,13 +84,13 @@
       fit: 'Fit', fitTitle: 'Fit view (F)', playTrace: 'Play Trace (T)', stopTrace: 'Stop (T)',
       spreadLabel: 'Gap', spreadDown: 'Decrease node spacing', spreadUp: 'Increase node spacing', spreadReset: 'Reset node spacing (1.0x)',
       filterAll: 'All', filterStale: 'Stale', expandDocs: 'Full Docs', backToGraph: 'Back (Esc)',
-      hints: 'Click nodes or edges · ⌘B Pane · ⌘K Search · 1/2/3/Space Views · Alt+←/→ History',
+      hints: 'Click nodes or edges · ⌘B Pane · ⌘K Search · 1/2/3/Space Views · Flow ←/→ Steps',
       briefTitle: 'Quick Briefing', csTitle: 'Core Concepts & CS Foundations', connSection: 'Connection Contracts (Incoming & Outgoing)',
       noConn: 'No linked nodes yet.', edgeViewTitle: 'Connection Contract',
       edgeNoDetail: 'No explicit contract sentence found for this edge yet. Enrich the note with a Connection Contracts table via vibedebt-map.',
       onboardingTitle: 'No Atlas notes mapped yet',
-      onboardingBody: 'Run vibedebt bootstrap for an instant 2-second skeleton, or ask your AI coding agent:',
-      onboardingPrompt: 'Map this repository core execution flows and modules into my vibedebt Atlas',
+      onboardingBody: 'Run vibe-debt bootstrap for an instant tree-sitter AST skeleton, or ask your AI coding agent:',
+      onboardingPrompt: 'Map this repository core execution flows and modules into my vibe-debt Atlas',
       copyBtn: 'Copy', copiedBtn: 'Copied',
     },
   };
@@ -951,6 +951,39 @@
     document.querySelectorAll('.trace-now').forEach((el) => el.classList.remove('trace-now'));
   }
 
+  function showFlowStep(idx, stepsOpt) {
+    const steps = stepsOpt || getFlowPipelineData(state.activeFlowId).steps;
+    if (!steps.length) return;
+    const clamped = Math.max(0, Math.min(steps.length - 1, idx));
+    state.traceStepIdx = clamped;
+    const st = steps[clamped];
+    document.querySelectorAll('[data-ps]').forEach((el) => el.classList.toggle('trace-active', Number(el.getAttribute('data-ps')) === clamped));
+    document.querySelectorAll('[data-pe]').forEach((el) => el.classList.toggle('trace-now', Number(el.getAttribute('data-pe')) === clamped - 1));
+    const bar = document.getElementById('traceBar');
+    if (bar && st) {
+      const anchorHtml = st.anchor ? formatInline(`\`${st.anchor}\``) : '';
+      bar.innerHTML =
+        `<div class="trace-hdr"><div class="trace-title-g"><span class="trace-step-badge">${clamped + 1} / ${steps.length}</span><strong>0${st.step}. ${esc(st.node.title)}</strong></div>` +
+        `<div class="trace-ctrls">${anchorHtml}<button class="trace-ctrl-btn" id="tracePrev" ${clamped <= 0 ? 'disabled' : ''} title="Previous step (←)">‹</button><button class="trace-ctrl-btn" id="traceNext" ${clamped >= steps.length - 1 ? 'disabled' : ''} title="Next step (→)">›</button><button class="trace-ctrl-btn" id="traceClose" title="Close (Esc)">×</button></div></div>` +
+        `<div class="trace-desc">${formatInline(st.desc)}</div>`;
+      bar.classList.add('show');
+      bar.querySelector('#tracePrev')?.addEventListener('click', () => { stopTrace(true); showFlowStep(clamped - 1, steps); });
+      bar.querySelector('#traceNext')?.addEventListener('click', () => { stopTrace(true); showFlowStep(clamped + 1, steps); });
+      bar.querySelector('#traceClose')?.addEventListener('click', () => stopTrace(false));
+      bar.querySelectorAll('[data-wl]').forEach((wl) => wl.addEventListener('click', () => { const tid = resolveKey(wl.getAttribute('data-wl')); if (tid) selectNode(tid, true); }));
+    }
+    selectNode(st.node.id, false, { focusDuration: 420 });
+  }
+
+  function stepFlowBy(delta) {
+    if (state.view !== 'flow') return;
+    const { steps } = getFlowPipelineData(state.activeFlowId);
+    if (!steps.length) return;
+    stopTrace(true);
+    const nextIdx = state.traceStepIdx < 0 ? (delta > 0 ? 0 : steps.length - 1) : state.traceStepIdx + delta;
+    showFlowStep(nextIdx, steps);
+  }
+
   function toggleFlowTrace() {
     if (state.view !== 'flow') switchView('flow');
     if (state.traceTimer) { stopTrace(false); return; }
@@ -959,36 +992,15 @@
     const TRACE_INTERVAL_MS = 2800;
     const btn = document.getElementById('traceBtn');
     if (btn) btn.innerHTML = `${ic('stop', 'ic-sm')}<span>${esc(t('stopTrace'))}</span>`;
-    const apply = (idx) => {
-      const clamped = Math.max(0, Math.min(steps.length - 1, idx));
-      state.traceStepIdx = clamped;
-      const st = steps[clamped];
-      document.querySelectorAll('[data-ps]').forEach((el) => el.classList.toggle('trace-active', Number(el.getAttribute('data-ps')) === clamped));
-      document.querySelectorAll('[data-pe]').forEach((el) => el.classList.toggle('trace-now', Number(el.getAttribute('data-pe')) === clamped - 1));
-      const bar = document.getElementById('traceBar');
-      if (bar && st) {
-        const anchorHtml = st.anchor ? formatInline(`\`${st.anchor}\``) : '';
-        bar.innerHTML =
-          `<div class="trace-hdr"><div class="trace-title-g"><span class="trace-step-badge">${clamped + 1} / ${steps.length}</span><strong>0${st.step}. ${esc(st.node.title)}</strong></div>` +
-          `<div class="trace-ctrls">${anchorHtml}<button class="trace-ctrl-btn" id="tracePrev" ${clamped <= 0 ? 'disabled' : ''} title="Previous step">‹</button><button class="trace-ctrl-btn" id="traceNext" ${clamped >= steps.length - 1 ? 'disabled' : ''} title="Next step">›</button><button class="trace-ctrl-btn" id="traceClose" title="Close (Esc)">×</button></div></div>` +
-          `<div class="trace-desc">${formatInline(st.desc)}</div>`;
-        bar.classList.add('show');
-        bar.querySelector('#tracePrev')?.addEventListener('click', () => { stopTrace(true); apply(clamped - 1); });
-        bar.querySelector('#traceNext')?.addEventListener('click', () => { stopTrace(true); apply(clamped + 1); });
-        bar.querySelector('#traceClose')?.addEventListener('click', () => stopTrace(false));
-        bar.querySelectorAll('[data-wl]').forEach((wl) => wl.addEventListener('click', () => { const tid = resolveKey(wl.getAttribute('data-wl')); if (tid) selectNode(tid, true); }));
-      }
-      selectNode(st.node.id, false, { focusDuration: 420 });
-    };
     const startIdx = state.traceStepIdx >= 0 && state.traceStepIdx < steps.length - 1 ? state.traceStepIdx : 0;
-    apply(startIdx);
+    showFlowStep(startIdx, steps);
     if (steps.length <= 1) { stopTrace(true); return; }
     state.traceTimer = setInterval(() => {
       if (state.traceStepIdx + 1 >= steps.length) {
         stopTrace(true);
         return;
       }
-      apply(state.traceStepIdx + 1);
+      showFlowStep(state.traceStepIdx + 1, steps);
     }, TRACE_INTERVAL_MS);
   }
 
@@ -1774,6 +1786,10 @@
     if (isEditableElement(document.activeElement)) { if (e.key === 'Escape') document.activeElement.blur(); return; }
     if (e.altKey && e.key === 'ArrowLeft') { e.preventDefault(); goBack(); return; }
     if (e.altKey && e.key === 'ArrowRight') { e.preventDefault(); goForward(); return; }
+    if (!e.altKey && !mod && !e.shiftKey && state.view === 'flow') {
+      if (e.key === 'ArrowRight') { e.preventDefault(); stepFlowBy(1); return; }
+      if (e.key === 'ArrowLeft') { e.preventDefault(); stepFlowBy(-1); return; }
+    }
 
     const k = e.key.toLowerCase();
     if (k === '/') { e.preventDefault(); openCmd(); }

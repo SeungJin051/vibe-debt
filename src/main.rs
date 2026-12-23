@@ -20,6 +20,7 @@ use vibe_debt::setup::{format_setup_summary, setup_agents};
 use vibe_debt::shared::{split_csv, VERSION};
 use vibe_debt::stale::check_stale;
 use vibe_debt::sync::{sync_note, sync_note_batch, NoteInput, SyncOptions};
+use vibe_debt::update::{format_update_summary, run_self_update};
 
 #[derive(Parser)]
 #[command(name = "vibe-debt", version = VERSION, disable_help_flag = true, disable_help_subcommand = true)]
@@ -101,6 +102,18 @@ enum Commands {
         agents: Option<String>,
         #[arg(long = "dry-run")]
         dry_run: bool,
+        #[arg(long)]
+        json: bool,
+    },
+    Update {
+        #[arg(long)]
+        check: bool,
+        #[arg(long)]
+        force: bool,
+        #[arg(long)]
+        version: Option<String>,
+        #[arg(long = "no-setup")]
+        no_setup: bool,
         #[arg(long)]
         json: bool,
     },
@@ -251,6 +264,7 @@ Quick Start:
   vibe-debt check               Audit Atlas links, file:line anchors, markers, and secret leaks
   vibe-debt status              Check git-verified stale notes against recent code changes
   vibe-debt setup               Install embedded skills into AI agents (Antigravity / Claude / Codex / Cursor)
+  vibe-debt update              Self-update binary from GitHub Releases and refresh embedded skills
   vibe-debt mcp                 Start stdio MCP server (read-only by default; --print-config)
 
 Options for default launch:
@@ -414,6 +428,19 @@ async fn main() {
                 }
             })
         }
+        Some(Commands::Update {
+            check,
+            force,
+            version,
+            no_setup,
+            json,
+        }) => run_self_update(check, force, version.as_deref(), no_setup).map(|r| {
+            if json {
+                print_json(&r);
+            } else {
+                println!("{}", format_update_summary(&r));
+            }
+        }),
         Some(Commands::Init { common, slug, allow_inside_repo }) => {
             let rp = common.repo_path(None);
             init_repo_config(
